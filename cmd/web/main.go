@@ -1,0 +1,779 @@
+package main
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"math/rand"
+	"net/http"
+	"os"
+	"sort"
+	"sync"
+	"time"
+
+	"mini-delivery/internal/data"
+	"mini-delivery/internal/dispatch"
+	"mini-delivery/internal/engine"
+	"mini-delivery/internal/models"
+)
+
+//go:embed static/*
+var staticFiles embed.FS
+
+type Server struct {
+	mu           sync.Mutex
+	eng          *engine.Engine
+	ds           *data.DataStore
+	examplesPath string
+	presets      []PresetScenario
+}
+
+type PresetScenario struct {
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Title       string               `json:"title"`
+	Category    string               `json:"category"`
+	Description string               `json:"description"`
+	Highlight   bool                 `json:"highlight"`
+	FocusStage  int                  `json:"focus_stage"`
+	Orders      []models.RawOrder    `json:"orders"`
+	Expected    []models.QuoteOutput `json:"expected,omitempty"`
+}
+
+type StatePayload struct {
+	CacheSize    int                       `json:"cache_size"`
+	HubSnapshots []dispatch.HubDaySnapshot `json:"hub_snapshots"`
+}
+
+type QuoteRequest struct {
+	Order       *models.RawOrder      `json:"order"`
+	Overrides   *engine.RuleOverrides `json:"overrides,omitempty"`
+	ResetBefore bool                  `json:"reset_before,omitempty"`
+}
+
+type QuoteResponse struct {
+	Order         models.RawOrder      `json:"order"`
+	Quote         models.QuoteOutput   `json:"quote"`
+	Trace         engine.PipelineTrace `json:"trace"`
+	BaselineQuote *models.QuoteOutput  `json:"baseline_quote,omitempty"`
+	State         StatePayload         `json:"state"`
+}
+
+type BatchQuoteRequest struct {
+	Orders      []models.RawOrder     `json:"orders"`
+	Overrides   *engine.RuleOverrides `json:"overrides,omitempty"`
+	ResetBefore bool                  `json:"reset_before,omitempty"`
+}
+
+type BatchOrderResult struct {
+	Order         models.RawOrder      `json:"order"`
+	Quote         models.QuoteOutput   `json:"quote"`
+	Trace         engine.PipelineTrace `json:"trace"`
+	BaselineQuote *models.QuoteOutput  `json:"baseline_quote,omitempty"`
+}
+
+type BatchQuoteResponse struct {
+	Results []BatchOrderResult `json:"results"`
+	State   StatePayload       `json:"state"`
+}
+
+type GraphNode struct {
+	ID            string  `json:"id"`
+	Name          string  `json:"name"`
+	Region        string  `json:"region"`
+	RegionZone    string  `json:"region_zone"` // "north" | "central" | "south"
+	X             float64 `json:"x"`
+	Y             float64 `json:"y"`
+	Connected     bool    `json:"connected"`
+	PreMergerKG   int     `json:"pre_merger_kg"`
+	PostMergerKG  int     `json:"post_merger_kg"`
+	MergedInto    string  `json:"merged_into,omitempty"`
+	IsIslandNote  string  `json:"island_note,omitempty"`
+}
+
+type GraphResponse struct {
+	EffectiveFrom  string             `json:"effective_from"`
+	MotorbikeMaxKM int                `json:"motorbike_max_km"`
+	ExtraDayKM     int                `json:"extra_day_km"`
+	Nodes          []GraphNode        `json:"nodes"`
+	Edges          []data.RawRoadEdge `json:"edges"`
+}
+
+func NewServer(dataDir, examplesPath string) (*Server, error) {
+	ds, err := data.LoadAll(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("load data: %w", err)
+	}
+	s := &Server{
+		eng:          engine.New(ds),
+		ds:           ds,
+		examplesPath: examplesPath,
+	}
+	if err := s.loadPresets(); err != nil {
+		return nil, fmt.Errorf("load presets: %w", err)
+	}
+	return s, nil
+}
+
+func (s *Server) loadPresets() error {
+	raw, err := os.ReadFile(s.examplesPath)
+	if err != nil {
+		return err
+	}
+	var blocks []struct {
+		Name     string               `json:"name"`
+		Orders   []models.RawOrder    `json:"orders"`
+		Expected []models.QuoteOutput `json:"expected"`
+	}
+	if err := json.Unmarshal(raw, &blocks); err != nil {
+		return err
+	}
+
+	metaMap := map[string]struct {
+		title      string
+		category   string
+		desc       string
+		highlight  bool
+		focusStage int
+	}{
+		"order-0001": {
+			title:      "Pre-Merger Same Region",
+			category:   "Pre-Merger",
+			desc:       "Bình Dương → Hồ Chí Minh on 2025-06-30. Pre-merger 63-province model classifies as SAME_REGION (Truck, Diesel surcharge).",
+			highlight:  true,
+			focusStage: 3,
+		},
+		"order-0002": {
+			title:      "Prefix Normalization (Q.1 / TP HCM)",
+			category:   "Normalization",
+			desc:       "Normalizes 'TP Hồ Chí Minh' & 'Q.1' via NFC + prefix stripper to match 'Quận 1' → LOCAL lane, total rounds 15,450 → 15,000 VND.",
+			highlight:  true,
+			focusStage: 2,
+		},
+		"order-0003": {
+			title:      "Pre-Merger Same Province",
+			category:   "Pre-Merger",
+			desc:       "Q.1 → Q.7 within Hồ Chí Minh (2.2 kg → 3 extra 500g blocks), SAME_PROVINCE via Motorbike.",
+			highlight:  false,
+			focusStage: 5,
+		},
+		"order-0004": {
+			title:      "Reject: NO_PRICE_BOARD",
+			category:   "Rejection",
+			desc:       "Order dated 2025-06-20 precedes earliest fuel price board (2025-06-28). Rejected at Stage 1 Validation.",
+			highlight:  true,
+			focusStage: 1,
+		},
+		"order-0005": {
+			title:      "Cross-Region (Hà Nội → HCM)",
+			category:   "Pre-Merger",
+			desc:       "Red River Delta → Southeast region (CROSS_REGION), 3 transit days via Truck.",
+			highlight:  false,
+			focusStage: 3,
+		},
+		"order-0006": {
+			title:      "Volumetric Weight Override",
+			category:   "Pricing",
+			desc:       "Actual 800g vs Volumetric ceil(30×20×20/5) = 2,400g. Chargeable weight jumps 3×, driving base fee from 15k → 24k VND.",
+			highlight:  true,
+			focusStage: 5,
+		},
+		"order-0011 to 0013": {
+			title:      "Capacity Saturation Rollover (×3)",
+			category:   "Dispatch",
+			desc:       "Three 25kg motorbike orders at HCM hub (60kg/day cap). Orders 11 & 12 fit on 06-28 (10kg left); Order 13 rolls over to 06-29.",
+			highlight:  true,
+			focusStage: 6,
+		},
+		"order-0015": {
+			title:      "Reject: TOO_HEAVY (25kg > 20kg Hub)",
+			category:   "Rejection",
+			desc:       "25kg motorbike order at pre-merger Bình Dương hub (20kg daily cap). Rejected immediately as TOO_HEAVY.",
+			highlight:  true,
+			focusStage: 6,
+		},
+		"order-0016 and 0017": {
+			title:      "Cross-Merger Rollover Hub Shift (×2)",
+			category:   "Merger Day",
+			desc:       "Two 15kg orders on 2025-06-30 at Bình Dương (20kg cap). Order 16 takes 15kg; Order 17 rolls to 2025-07-01 and shifts to merged HCM hub (150kg cap)!",
+			highlight:  true,
+			focusStage: 6,
+		},
+		"order-0007": {
+			title:      "Post-Merger Shift (Old Format)",
+			category:   "Merger Day",
+			desc:       "Same old-format address as order-0001 on 2025-07-07. Bình Dương merges into HCM → lane drops from SAME_REGION to SAME_PROVINCE (36k → 26k VND!).",
+			highlight:  true,
+			focusStage: 2,
+		},
+		"order-0008": {
+			title:      "Post-Merger New 2-Tier Address",
+			category:   "Merger Day",
+			desc:       "District-less new format (Thủ Dầu Một → Sài Gòn, Hồ Chí Minh) produces identical 26,000 VND quote as legacy order-0007.",
+			highlight:  false,
+			focusStage: 2,
+		},
+		"order-0009": {
+			title:      "Post-Merger Ward Split",
+			category:   "Merger Day",
+			desc:       "Bến Nghé → Bến Thành (both old Q.1) become distinct post-merger wards (Sài Gòn ≠ Bến Thành) → shifts from LOCAL to SAME_PROVINCE.",
+			highlight:  true,
+			focusStage: 3,
+		},
+		"order-0010": {
+			title:      "Post-Merger Ward Merge",
+			category:   "Merger Day",
+			desc:       "Tân Phong & Tân Quy (Q.7) both map to new ward Tân Phong → remains LOCAL lane (15,000 VND, 0% petrol surcharge on 07-07).",
+			highlight:  false,
+			focusStage: 2,
+		},
+		"order-0014": {
+			title:      "Merger Day Capacity Unlock (25kg)",
+			category:   "Merger Day",
+			desc:       "25kg order from Bình Dương on 2025-07-01 succeeds (unlike pre-merger order-0015!) because merged HCM hub has 150kg daily cap.",
+			highlight:  false,
+			focusStage: 6,
+		},
+		"order-0018": {
+			title:      "Distance Rule: 35km Motorbike",
+			category:   "Dijkstra",
+			desc:       "Post-Sept (2025-09-08): Đồng Nai → HCM is SAME_REGION, but 35km <= 50km overrides vehicle to Motorbike (petrol)!",
+			highlight:  true,
+			focusStage: 4,
+		},
+		"order-0019": {
+			title:      "Distance Rule: 70km Truck",
+			category:   "Dijkstra",
+			desc:       "Hội An → Hải Châu (both new Đà Nẵng, SAME_PROVINCE), but old depots Quảng Nam → Đà Nẵng are 70km > 50km → Truck (diesel)!",
+			highlight:  true,
+			focusStage: 4,
+		},
+		"order-0020": {
+			title:      "Dijkstra Indirect Beat (110 < 120km)",
+			category:   "Dijkstra",
+			desc:       "Bình Phước → Đồng Nai has a 120km direct road, but Dijkstra discovers 2-hop path via Bình Dương (85 + 25 = 110km)!",
+			highlight:  true,
+			focusStage: 4,
+		},
+		"order-0021": {
+			title:      "Long Haul 1,630km (+3 Extra Days)",
+			category:   "Dijkstra",
+			desc:       "Hà Nội → Hồ Chí Minh on 2025-09-08: 1,630km adds floor(1630/500) = +3 extra transit days (total 6 days: 09-08 → 09-14).",
+			highlight:  true,
+			focusStage: 4,
+		},
+		"order-0022": {
+			title:      "Reject: NO_ROUTE (Phú Quốc Island)",
+			category:   "Rejection",
+			desc:       "Phú Quốc (An Giang) → Sài Gòn on 2025-09-08: An Giang has no edges in road network → rejected at Stage 4 with NO_ROUTE.",
+			highlight:  true,
+			focusStage: 4,
+		},
+	}
+
+	presets := make([]PresetScenario, 0, len(blocks)+1)
+	for _, b := range blocks {
+		m, ok := metaMap[b.Name]
+		title := b.Name
+		cat := "Scenario"
+		desc := "Official worked example scenario."
+		highlight := false
+		focus := 1
+		if ok {
+			title = m.title
+			cat = m.category
+			desc = m.desc
+			highlight = m.highlight
+			focus = m.focusStage
+		}
+		presets = append(presets, PresetScenario{
+			ID:          b.Name,
+			Name:        b.Name,
+			Title:       title,
+			Category:    cat,
+			Description: desc,
+			Highlight:   highlight,
+			FocusStage:  focus,
+			Orders:      b.Orders,
+			Expected:    b.Expected,
+		})
+	}
+
+	// Add an idempotency / duplicate order demo preset (replays order-0001 twice)
+	if len(blocks) > 0 && len(blocks[0].Orders) > 0 && len(blocks[0].Expected) > 0 {
+		dupExp := blocks[0].Expected[0]
+		dupExp.Duplicate = true
+		presets = append(presets, PresetScenario{
+			ID:          "duplicate-demo",
+			Name:        "duplicate-demo",
+			Title:       "Duplicate Order Cache Hit (×2)",
+			Category:    "Idempotency",
+			Description: "Submits order-0001 twice. First call computes & caches quote; second call hits Stage 1 dedupe cache (duplicate=true) without double-deducting hub capacity.",
+			Highlight:   true,
+			FocusStage:  1,
+			Orders:      []models.RawOrder{blocks[0].Orders[0], blocks[0].Orders[0]},
+			Expected:    []models.QuoteOutput{blocks[0].Expected[0], dupExp},
+		})
+	}
+
+	s.presets = presets
+	return nil
+}
+
+func (s *Server) currentStateLocked() StatePayload {
+	return StatePayload{
+		CacheSize:    s.eng.CacheSize(),
+		HubSnapshots: s.eng.HubSnapshots(),
+	}
+}
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+
+	// API routes
+	mux.HandleFunc("/api/presets", s.handlePresets)
+	mux.HandleFunc("/api/quote", s.handleQuote)
+	mux.HandleFunc("/api/quote-batch", s.handleQuoteBatch)
+	mux.HandleFunc("/api/graph", s.handleGraph)
+	mux.HandleFunc("/api/metadata", s.handleMetadata)
+	mux.HandleFunc("/api/state", s.handleState)
+	mux.HandleFunc("/api/reset", s.handleReset)
+	mux.HandleFunc("/api/benchmark", s.handleBenchmark)
+
+	// Static SPA assets embedded in binary
+	subFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		panic(err)
+	}
+	fileServer := http.FileServer(http.FS(subFS))
+	mux.Handle("/", fileServer)
+
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, status int, v interface{}) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+}
+
+func (s *Server) handlePresets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.presets)
+}
+
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.Lock()
+	state := s.currentStateLocked()
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.Lock()
+	s.eng.Reset()
+	state := s.currentStateLocked()
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok":    true,
+		"state": state,
+	})
+}
+
+func (s *Server) handleQuote(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var rawBody json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&rawBody); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+		return
+	}
+
+	// Support both wrapped {order, overrides} and plain RawOrder payloads
+	var req QuoteRequest
+	if err := json.Unmarshal(rawBody, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request: " + err.Error()})
+		return
+	}
+	if req.Order == nil {
+		var plain models.RawOrder
+		if err := json.Unmarshal(rawBody, &plain); err != nil || plain.OrderID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing order payload"})
+			return
+		}
+		req.Order = &plain
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if req.ResetBefore {
+		s.eng.Reset()
+	}
+
+	var baseline *models.QuoteOutput
+	if req.Overrides != nil && req.Overrides.HasRuleChanges() {
+		baseQ, _ := s.eng.ProcessOrderWithTrace(req.Order, &engine.RuleOverrides{DryRun: true})
+		baseline = &baseQ
+	}
+
+	quote, trace := s.eng.ProcessOrderWithTrace(req.Order, req.Overrides)
+	state := s.currentStateLocked()
+
+	writeJSON(w, http.StatusOK, QuoteResponse{
+		Order:         *req.Order,
+		Quote:         quote,
+		Trace:         trace,
+		BaselineQuote: baseline,
+		State:         state,
+	})
+}
+
+func (s *Server) handleQuoteBatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req BatchQuoteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+		return
+	}
+	if len(req.Orders) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "orders list is empty"})
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if req.ResetBefore {
+		s.eng.Reset()
+	}
+
+	results := make([]BatchOrderResult, 0, len(req.Orders))
+	for _, ord := range req.Orders {
+		ordCopy := ord
+		var baseline *models.QuoteOutput
+		if req.Overrides != nil && req.Overrides.HasRuleChanges() {
+			baseQ, _ := s.eng.ProcessOrderWithTrace(&ordCopy, &engine.RuleOverrides{DryRun: true})
+			baseline = &baseQ
+		}
+		q, tr := s.eng.ProcessOrderWithTrace(&ordCopy, req.Overrides)
+		results = append(results, BatchOrderResult{
+			Order:         ordCopy,
+			Quote:         q,
+			Trace:         tr,
+			BaselineQuote: baseline,
+		})
+	}
+
+	writeJSON(w, http.StatusOK, BatchQuoteResponse{
+		Results: results,
+		State:   s.currentStateLocked(),
+	})
+}
+
+func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Curated geographic layout on a 520x660 SVG canvas representing Vietnam (North -> Central -> South)
+	coords := map[string]struct {
+		x, y       float64
+		zone       string
+		islandNote string
+	}{
+		"hà nội":      {x: 205, y: 92, zone: "north"},
+		"bắc ninh":    {x: 295, y: 74, zone: "north"},
+		"hải phòng":   {x: 350, y: 122, zone: "north"},
+		"đà nẵng":     {x: 318, y: 292, zone: "central"},
+		"quảng nam":   {x: 344, y: 368, zone: "central"},
+		"bình phước":  {x: 292, y: 452, zone: "south"},
+		"bình dương":  {x: 245, y: 518, zone: "south"},
+		"đồng nai":    {x: 364, y: 530, zone: "south"},
+		"hồ chí minh": {x: 264, y: 590, zone: "south"},
+		"an giang":    {x: 112, y: 586, zone: "south", islandNote: "Phú Quốc / Island — No road edge"},
+	}
+
+	preCapBoard := s.ds.Capacity.Lookup(s.ds.MergerDate.AddDate(0, 0, -1))
+	postCapBoard := s.ds.Capacity.Lookup(s.ds.MergerDate)
+
+	nodes := make([]GraphNode, 0, len(s.ds.Provinces))
+	for normProv := range s.ds.Provinces {
+		display := s.ds.DisplayName(normProv)
+		c := coords[normProv]
+		if c.x == 0 && c.y == 0 {
+			c.x, c.y, c.zone = 260, 330, "central"
+		}
+		_, connected := s.ds.Roads.Adj[normProv]
+		preKG := 0
+		if preCapBoard != nil {
+			preKG = preCapBoard.Hubs[normProv] / 1000
+		}
+		postKG := 0
+		if postCapBoard != nil {
+			postKG = postCapBoard.Hubs[normProv] / 1000
+		}
+		mergedInto := ""
+		if newNorm, ok := s.ds.Mapping.OldToNewProv[normProv]; ok && newNorm != normProv {
+			mergedInto = s.ds.DisplayName(newNorm)
+		}
+		nodes = append(nodes, GraphNode{
+			ID:           normProv,
+			Name:         display,
+			Region:       s.ds.Regions[normProv],
+			RegionZone:   c.zone,
+			X:            c.x,
+			Y:            c.y,
+			Connected:    connected,
+			PreMergerKG:  preKG,
+			PostMergerKG: postKG,
+			MergedInto:   mergedInto,
+			IsIslandNote: c.islandNote,
+		})
+	}
+	sort.Slice(nodes, func(i, j int) bool {
+		return nodes[i].Y < nodes[j].Y
+	})
+
+	writeJSON(w, http.StatusOK, GraphResponse{
+		EffectiveFrom:  s.ds.RoadsDate.Format("2006-01-02"),
+		MotorbikeMaxKM: s.ds.DistanceConfig.MotorbikeMaxKM,
+		ExtraDayKM:     s.ds.DistanceConfig.ExtraDayKM,
+		Nodes:          nodes,
+		Edges:          s.ds.RawRoads,
+	})
+}
+
+func (s *Server) handleMetadata(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	type FuelBoardItem struct {
+		EffectiveFrom string `json:"effective_from"`
+		Petrol        int    `json:"petrol"`
+		Diesel        int    `json:"diesel"`
+	}
+	fuelBoards := make([]FuelBoardItem, 0)
+	for _, b := range s.ds.FuelPrices.Boards() {
+		fuelBoards = append(fuelBoards, FuelBoardItem{
+			EffectiveFrom: b.Date.Format("2006-01-02"),
+			Petrol:        b.Data.Petrol,
+			Diesel:        b.Data.Diesel,
+		})
+	}
+
+	type CapBoardItem struct {
+		EffectiveFrom string         `json:"effective_from"`
+		HubsKG        map[string]int `json:"hubs_kg"`
+	}
+	hubSet := make(map[string]bool)
+	capBoards := make([]CapBoardItem, 0)
+	for _, b := range s.ds.Capacity.Boards() {
+		m := make(map[string]int, len(b.Data.Hubs))
+		for nh, g := range b.Data.Hubs {
+			name := s.ds.DisplayName(nh)
+			m[name] = g / 1000
+			hubSet[name] = true
+		}
+		capBoards = append(capBoards, CapBoardItem{
+			EffectiveFrom: b.Date.Format("2006-01-02"),
+			HubsKG:        m,
+		})
+	}
+	allHubs := make([]string, 0, len(hubSet))
+	for h := range hubSet {
+		allHubs = append(allHubs, h)
+	}
+	sort.Strings(allHubs)
+
+	type ProvItem struct {
+		Name   string `json:"name"`
+		Region string `json:"region"`
+	}
+	provinces := make([]ProvItem, 0, len(s.ds.Provinces))
+	for np := range s.ds.Provinces {
+		provinces = append(provinces, ProvItem{
+			Name:   s.ds.DisplayName(np),
+			Region: s.ds.Regions[np],
+		})
+	}
+	sort.Slice(provinces, func(i, j int) bool { return provinces[i].Name < provinces[j].Name })
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"merger_date":     s.ds.MergerDate.Format("2006-01-02"),
+		"roads_date":      s.ds.RoadsDate.Format("2006-01-02"),
+		"distance_config": s.ds.DistanceConfig,
+		"fees":            s.ds.Fees,
+		"fuel_boards":     fuelBoards,
+		"capacity_boards": capBoards,
+		"all_hubs":        allHubs,
+		"provinces":       provinces,
+		"mapping_rows":    s.ds.MappingRows,
+	})
+}
+
+type BenchmarkRequest struct {
+	Count int `json:"count"`
+}
+
+type BenchmarkResponse struct {
+	Count        int     `json:"count"`
+	ElapsedMS    float64 `json:"elapsed_ms"`
+	GenMS        float64 `json:"gen_ms"`
+	OrdersPerSec float64 `json:"orders_per_sec"`
+	USPerOrder   float64 `json:"us_per_order"`
+	Quoted       int     `json:"quoted"`
+	Rejected     int     `json:"rejected"`
+	Duplicates   int     `json:"duplicates"`
+}
+
+// handleBenchmark executes N synthetic orders through a fresh, isolated engine.ProcessOrder hot path
+// so evaluators can verify live throughput right in the browser without mutating session state.
+func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req BenchmarkRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	count := req.Count
+	if count <= 0 {
+		count = 50000
+	}
+	if count < 1000 {
+		count = 1000
+	}
+	if count > 200000 {
+		count = 200000
+	}
+
+	rows := s.ds.MappingRows
+	if len(rows) == 0 {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no mapping rows loaded"})
+		return
+	}
+
+	// Pre-generate authentic JSONL order lines (mirrors cmd/loadgen/main.go)
+	genStart := time.Now()
+	rng := rand.New(rand.NewSource(42))
+	dates := []string{"2025-06-28", "2025-06-30", "2025-07-01", "2025-07-07", "2025-09-08", "2025-11-11"}
+	weights := []int{500, 800, 1200, 1500, 2200, 3500, 5000}
+
+	lines := make([][]byte, count)
+	for i := 0; i < count; i++ {
+		orderID := fmt.Sprintf("bench-%07d", i+1)
+		// Inject ~2% duplicate order IDs
+		if i > 20 && rng.Intn(50) == 0 {
+			orderID = fmt.Sprintf("bench-%07d", rng.Intn(i)+1)
+		}
+		d := dates[rng.Intn(len(dates))]
+		wG := weights[rng.Intn(len(weights))]
+		fromRow := rows[rng.Intn(len(rows))]
+		toRow := rows[rng.Intn(len(rows))]
+
+		var line string
+		if d >= "2025-07-01" && rng.Intn(2) == 0 {
+			// Post-merger 2-tier format
+			line = fmt.Sprintf(
+				`{"order_id":"%s","created_at":"%s","weight_g":%d,"from":{"province":"%s","ward":"%s"},"to":{"province":"%s","ward":"%s"}}`,
+				orderID, d, wG, fromRow.NewProvince, fromRow.NewWard, toRow.NewProvince, toRow.NewWard,
+			)
+		} else {
+			// Legacy 3-tier format
+			line = fmt.Sprintf(
+				`{"order_id":"%s","created_at":"%s","weight_g":%d,"from":{"province":"%s","district":"%s","ward":"%s"},"to":{"province":"%s","district":"%s","ward":"%s"}}`,
+				orderID, d, wG, fromRow.OldProvince, fromRow.OldDistrict, fromRow.OldWard, toRow.OldProvince, toRow.OldDistrict, toRow.OldWard,
+			)
+		}
+		lines[i] = []byte(line)
+	}
+	genElapsed := time.Since(genStart)
+
+	// Run through a fresh isolated engine using the exact untouched CLI hot path
+	benchEng := engine.New(s.ds)
+	quotedTok := []byte(`"status":"quoted"`)
+	dupTok := []byte(`"duplicate":true`)
+
+	var quoted, rejected, duplicates int
+	execStart := time.Now()
+	for _, line := range lines {
+		out := benchEng.ProcessOrder(line)
+		if bytes.Contains(out, dupTok) {
+			duplicates++
+		}
+		if bytes.Contains(out, quotedTok) {
+			quoted++
+		} else {
+			rejected++
+		}
+	}
+	execElapsed := time.Since(execStart)
+
+	secs := execElapsed.Seconds()
+	if secs <= 0 {
+		secs = 1e-6
+	}
+	writeJSON(w, http.StatusOK, BenchmarkResponse{
+		Count:        count,
+		ElapsedMS:    float64(execElapsed.Microseconds()) / 1000.0,
+		GenMS:        float64(genElapsed.Microseconds()) / 1000.0,
+		OrdersPerSec: float64(count) / secs,
+		USPerOrder:   float64(execElapsed.Nanoseconds()) / float64(count) / 1000.0,
+		Quoted:       quoted,
+		Rejected:     rejected,
+		Duplicates:   duplicates,
+	})
+}
+
+func main() {
+	defaultPort := os.Getenv("PORT")
+	if defaultPort == "" {
+		defaultPort = "8080"
+	}
+
+	port := flag.String("port", defaultPort, "HTTP port to listen on")
+	dataDir := flag.String("data", "./data", "Path to reference data directory")
+	examplesPath := flag.String("examples", "./examples/worked-examples.json", "Path to worked examples JSON")
+	flag.Parse()
+
+	srv, err := NewServer(*dataDir, *examplesPath)
+	if err != nil {
+		log.Fatalf("Failed to initialize server: %v", err)
+	}
+
+	addr := ":" + *port
+	fmt.Printf("\n  Mini Delivery/works — Interactive Architecture & Live Walkthrough UI\n")
+	fmt.Printf("  Listening on:  http://localhost:%s\n", *port)
+	fmt.Printf("  Data dir:      %s\n", *dataDir)
+	fmt.Printf("  Presets file:  %s (%d scenarios loaded)\n\n", *examplesPath, len(srv.presets))
+
+	if err := http.ListenAndServe(addr, srv.routes()); err != nil {
+		log.Fatalf("Server failed: %v", err)
+	}
+}

@@ -24,6 +24,36 @@ type DataStore struct {
 	Roads          *RoadGraph
 	RoadsDate      time.Time
 	DistanceConfig DistanceConfig
+	CanonicalNames map[string]string        // normalized name → canonical Vietnamese display name
+	RawRoads       []RawRoadEdge            // original road segments from roads.json
+	MappingRows    []MappingRow             // original mapping rows for UI address lookup
+}
+
+type RawRoadEdge struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	KM   int    `json:"km"`
+}
+
+type MappingRow struct {
+	OldProvince   string `json:"old_province"`
+	OldDistrict   string `json:"old_district"`
+	OldWard       string `json:"old_ward"`
+	NewProvince   string `json:"new_province"`
+	NewWard       string `json:"new_ward"`
+	EffectiveFrom string `json:"effective_from"`
+}
+
+// DisplayName returns the canonical Vietnamese display name for a normalized or raw name
+func (ds *DataStore) DisplayName(name string) string {
+	if ds == nil {
+		return name
+	}
+	norm := normalize.Name(name)
+	if canon, ok := ds.CanonicalNames[norm]; ok {
+		return canon
+	}
+	return name
 }
 
 type DistanceConfig struct {
@@ -61,8 +91,9 @@ type Edge struct {
 
 func LoadAll(dir string) (*DataStore, error) {
 	ds := &DataStore{
-		Provinces: make(map[string]bool),
-		Regions:   make(map[string]string),
+		Provinces:      make(map[string]bool),
+		Regions:        make(map[string]string),
+		CanonicalNames: make(map[string]string),
 	}
 
 	// Load fees
@@ -115,7 +146,9 @@ func loadProvinces(dir string, ds *DataStore) error {
 		return err
 	}
 	for _, n := range names {
-		ds.Provinces[normalize.Name(n)] = true
+		norm := normalize.Name(n)
+		ds.Provinces[norm] = true
+		ds.CanonicalNames[norm] = n
 	}
 	return nil
 }
@@ -130,7 +163,10 @@ func loadRegions(dir string, ds *DataStore) error {
 		return err
 	}
 	for prov, region := range regionMap {
-		ds.Regions[normalize.Name(prov)] = region
+		normProv := normalize.Name(prov)
+		ds.Regions[normProv] = region
+		ds.CanonicalNames[normProv] = prov
+		ds.CanonicalNames[normalize.Name(region)] = region
 	}
 	return nil
 }
@@ -184,7 +220,9 @@ func loadCapacity(dir string, ds *DataStore) error {
 		normalized := make(map[string]int)
 		for hub, kg := range e.Hubs {
 			// Convert kg to grams
-			normalized[normalize.Name(hub)] = kg * 1000
+			normHub := normalize.Name(hub)
+			normalized[normHub] = kg * 1000
+			ds.CanonicalNames[normHub] = hub
 		}
 		boards = append(boards, Board[models.HubCapacity]{
 			Date: d,
@@ -255,6 +293,15 @@ func loadMapping(dir string, ds *DataStore) error {
 			ds.Mapping.OldProvForNewProv[normNewProv] = make(map[string]bool)
 		}
 		ds.Mapping.OldProvForNewProv[normNewProv][normOldProv] = true
+
+		ds.MappingRows = append(ds.MappingRows, MappingRow{
+			OldProvince:   oldProv,
+			OldDistrict:   oldDist,
+			OldWard:       oldWard,
+			NewProvince:   newProv,
+			NewWard:       newWard,
+			EffectiveFrom: effFrom,
+		})
 	}
 
 	return nil
@@ -296,8 +343,11 @@ func loadRoads(dir string, ds *DataStore) error {
 	for _, r := range data.Roads {
 		from := normalize.Name(r.From)
 		to := normalize.Name(r.To)
+		ds.CanonicalNames[from] = r.From
+		ds.CanonicalNames[to] = r.To
 		ds.Roads.Adj[from] = append(ds.Roads.Adj[from], Edge{To: to, Dist: r.KM})
 		ds.Roads.Adj[to] = append(ds.Roads.Adj[to], Edge{To: from, Dist: r.KM})
+		ds.RawRoads = append(ds.RawRoads, RawRoadEdge{From: r.From, To: r.To, KM: r.KM})
 	}
 
 	return nil

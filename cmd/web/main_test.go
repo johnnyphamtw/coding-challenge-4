@@ -1,0 +1,139 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func newTestServer(t *testing.T) *Server {
+	t.Helper()
+	srv, err := NewServer("../../data", "../../examples/worked-examples.json")
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	return srv
+}
+
+func TestStaticAndEndpoints(t *testing.T) {
+	srv := newTestServer(t)
+	handler := srv.routes()
+
+	// 1. GET /
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Mini Delivery/works") {
+		t.Fatalf("GET / failed: status=%d", rec.Code)
+	}
+
+	// 2. GET /api/presets
+	req = httptest.NewRequest(http.MethodGet, "/api/presets", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/presets status=%d", rec.Code)
+	}
+	var presets []PresetScenario
+	if err := json.Unmarshal(rec.Body.Bytes(), &presets); err != nil {
+		t.Fatalf("unmarshal presets: %v", err)
+	}
+	if len(presets) != 20 {
+		t.Fatalf("expected 20 presets (19 official + duplicate-demo), got %d", len(presets))
+	}
+
+	// 3. GET /api/graph
+	req = httptest.NewRequest(http.MethodGet, "/api/graph", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/graph status=%d", rec.Code)
+	}
+	var graph GraphResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &graph); err != nil {
+		t.Fatalf("unmarshal graph: %v", err)
+	}
+	if len(graph.Nodes) != 10 || len(graph.Edges) != 7 {
+		t.Fatalf("expected 10 nodes and 7 edges, got %d nodes, %d edges", len(graph.Nodes), len(graph.Edges))
+	}
+
+	// 4. GET /api/metadata
+	req = httptest.NewRequest(http.MethodGet, "/api/metadata", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/metadata status=%d", rec.Code)
+	}
+
+	// 5. POST /api/quote with plain RawOrder
+	plainOrder := `{"order_id":"order-0001","created_at":"2025-06-30","weight_g":1500,"from":{"ward":"Phú Cường","district":"Thủ Dầu Một","province":"Bình Dương"},"to":{"ward":"Bến Nghé","district":"Quận 1","province":"Hồ Chí Minh"}}`
+	req = httptest.NewRequest(http.MethodPost, "/api/quote", bytes.NewBufferString(plainOrder))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/quote status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var qResp QuoteResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &qResp); err != nil {
+		t.Fatalf("unmarshal quote response: %v", err)
+	}
+	if qResp.Quote.Total == nil || *qResp.Quote.Total != 36000 {
+		t.Fatalf("expected total 36000, got %+v", qResp.Quote)
+	}
+	if qResp.State.CacheSize != 1 {
+		t.Fatalf("expected cache size 1, got %d", qResp.State.CacheSize)
+	}
+
+	// 6. POST /api/quote with What-If Date Shift override to 2025-07-07 -> should drop from 36,000 to 26,000
+	overrideReq := `{"order":` + plainOrder + `,"overrides":{"date_override":"2025-07-07","dry_run":true}}`
+	req = httptest.NewRequest(http.MethodPost, "/api/quote", bytes.NewBufferString(overrideReq))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/quote override status=%d", rec.Code)
+	}
+	var ovResp QuoteResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &ovResp); err != nil {
+		t.Fatalf("unmarshal override response: %v", err)
+	}
+	if ovResp.Quote.Total == nil || *ovResp.Quote.Total != 26000 {
+		t.Fatalf("expected post-merger total 26000, got %+v", ovResp.Quote)
+	}
+	if ovResp.BaselineQuote == nil || ovResp.BaselineQuote.Total == nil || *ovResp.BaselineQuote.Total != 36000 {
+		t.Fatalf("expected baseline total 36000, got %+v", ovResp.BaselineQuote)
+	}
+
+	// 7. POST /api/reset
+	req = httptest.NewRequest(http.MethodPost, "/api/reset", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/reset status=%d", rec.Code)
+	}
+	var resetResp struct {
+		OK    bool         `json:"ok"`
+		State StatePayload `json:"state"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resetResp)
+	if !resetResp.OK || resetResp.State.CacheSize != 0 || len(resetResp.State.HubSnapshots) != 0 {
+		t.Fatalf("expected clean state after reset, got %+v", resetResp)
+	}
+
+	// 8. POST /api/benchmark
+	req = httptest.NewRequest(http.MethodPost, "/api/benchmark", bytes.NewBufferString(`{"count":2000}`))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/benchmark status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var benchResp BenchmarkResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &benchResp); err != nil {
+		t.Fatalf("unmarshal benchmark response: %v", err)
+	}
+	if benchResp.Count != 2000 || benchResp.Quoted+benchResp.Rejected != 2000 || benchResp.OrdersPerSec <= 0 {
+		t.Fatalf("unexpected benchmark response: %+v", benchResp)
+	}
+}

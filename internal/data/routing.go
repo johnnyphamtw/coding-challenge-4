@@ -114,3 +114,90 @@ func (rg *RoadGraph) dijkstra(start, end string) int {
 
 	return -1 // no route found
 }
+
+// RouteHop represents one directed edge along a computed shortest path
+type RouteHop struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	KM   int    `json:"km"`
+}
+
+// DirectDistance returns the direct single-edge distance between depotA and depotB,
+// or -1 if no direct road edge exists.
+func (rg *RoadGraph) DirectDistance(depotA, depotB string) int {
+	if depotA == depotB {
+		return 0
+	}
+	best := -1
+	for _, e := range rg.Adj[depotA] {
+		if e.To == depotB && (best == -1 || e.Dist < best) {
+			best = e.Dist
+		}
+	}
+	return best
+}
+
+// ShortestPathWithRoute runs Dijkstra and returns (distanceKM, pathNodes, hops).
+// Returns (-1, nil, nil) if unreachable. Same depot returns (0, [depotA], nil).
+func (rg *RoadGraph) ShortestPathWithRoute(start, end string) (int, []string, []RouteHop) {
+	if start == end {
+		return 0, []string{start}, nil
+	}
+	if _, ok := rg.Adj[start]; !ok {
+		return -1, nil, nil
+	}
+
+	dist := make(map[string]int)
+	prev := make(map[string]string)
+	prevDist := make(map[string]int)
+	dist[start] = 0
+
+	pq := &priorityQueue{}
+	heap.Init(pq)
+	heap.Push(pq, &pqItem{node: start, dist: 0})
+
+	for pq.Len() > 0 {
+		curr := heap.Pop(pq).(*pqItem)
+
+		if curr.node == end {
+			// Reconstruct path from end back to start
+			var revNodes []string
+			var revHops []RouteHop
+			for cur := end; cur != start; cur = prev[cur] {
+				revNodes = append(revNodes, cur)
+				revHops = append(revHops, RouteHop{
+					From: prev[cur],
+					To:   cur,
+					KM:   prevDist[cur],
+				})
+			}
+			revNodes = append(revNodes, start)
+
+			nodes := make([]string, len(revNodes))
+			for i := range revNodes {
+				nodes[i] = revNodes[len(revNodes)-1-i]
+			}
+			hops := make([]RouteHop, len(revHops))
+			for i := range revHops {
+				hops[i] = revHops[len(revHops)-1-i]
+			}
+			return curr.dist, nodes, hops
+		}
+
+		if d, ok := dist[curr.node]; ok && curr.dist > d {
+			continue
+		}
+
+		for _, edge := range rg.Adj[curr.node] {
+			newDist := curr.dist + edge.Dist
+			if d, ok := dist[edge.To]; !ok || newDist < d {
+				dist[edge.To] = newDist
+				prev[edge.To] = curr.node
+				prevDist[edge.To] = edge.Dist
+				heap.Push(pq, &pqItem{node: edge.To, dist: newDist})
+			}
+		}
+	}
+
+	return -1, nil, nil
+}

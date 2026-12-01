@@ -1,0 +1,1637 @@
+(() => {
+  'use strict';
+
+  const PAGES = ['pipeline', 'whatif', 'network', 'scale'];
+
+  const state = {
+    activePage: 'pipeline',
+    presets: [],
+    graph: null,
+    metadata: null,
+    engineState: { cache_size: 0, hub_snapshots: [] },
+    activePreset: null,
+    batchResults: [],
+    activeBatchIdx: 0,
+    currentResult: null,   // Active committed/baseline result on Pipeline & Road/Hubs
+    whatIfResult: null,    // Dry-run sandbox result on What-If Lab
+    selectedStage: 1,
+    debounceTimer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function esc(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtNum(n) {
+    if (n === null || n === undefined || Number.isNaN(n)) return '—';
+    return Number(n).toLocaleString('en-US');
+  }
+
+  function fmtVND(n) {
+    if (n === null || n === undefined) return '—';
+    return `${fmtNum(n)} VND`;
+  }
+
+  function fmtKg(g) {
+    if (g === null || g === undefined) return '—';
+    const kg = g / 1000;
+    return Number.isInteger(kg) ? `${kg} kg` : `${kg.toFixed(1)} kg`;
+  }
+
+  function normKey(s) {
+    return (s || '').trim().toLowerCase();
+  }
+
+  function categoryDotClass(cat) {
+    switch (cat) {
+      case 'Merger Day': return 'cat-merger';
+      case 'Dijkstra': return 'cat-dijkstra';
+      case 'Rejection': return 'cat-reject';
+      case 'Dispatch': return 'cat-dispatch';
+      case 'Idempotency': return 'cat-dup';
+      default: return 'cat-pre';
+    }
+  }
+
+  function categoryBadgeClass(cat) {
+    switch (cat) {
+      case 'Merger Day': return 'badge-amber';
+      case 'Dijkstra': return 'badge-cyan';
+      case 'Rejection': return 'badge-rose';
+      case 'Dispatch': return 'badge-emerald';
+      case 'Idempotency': return 'badge-violet';
+      default: return '';
+    }
+  }
+
+  async function apiFetch(url, opts = {}) {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...opts,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  // --- Theme Management ---
+  function isLightTheme() {
+    return document.documentElement.dataset.theme === 'light';
+  }
+
+  function applyTheme(theme) {
+    const isLight = theme === 'light';
+    document.documentElement.dataset.theme = isLight ? 'light' : 'dark';
+    try { localStorage.setItem('mdw-theme', isLight ? 'light' : 'dark'); } catch (_) {}
+
+    const btn = $('btnThemeToggle');
+    const sun = $('iconSun');
+    const moon = $('iconMoon');
+    const label = $('themeToggleLabel');
+    if (btn && sun && moon && label) {
+      sun.classList.toggle('hidden', isLight);
+      moon.classList.toggle('hidden', !isLight);
+      label.textContent = isLight ? 'Dark' : 'Light';
+      btn.title = isLight ? 'Switch to Dark Mode' : 'Switch to Light Mode';
+    }
+
+    if (state.graph) renderRoadMap();
+  }
+
+  function initTheme() {
+    let initial = 'dark';
+    try {
+      const saved = localStorage.getItem('mdw-theme');
+      if (saved === 'light' || saved === 'dark') initial = saved;
+    } catch (_) {}
+    applyTheme(initial);
+  }
+
+  // --- Page Navigation ---
+  function switchPage(page, updateHash = true) {
+    if (!PAGES.includes(page)) page = 'pipeline';
+    state.activePage = page;
+
+    document.querySelectorAll('.nav-tab').forEach((btn) => {
+      const isActive = btn.dataset.page === page;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+
+    $('pagePipeline').classList.toggle('hidden', page !== 'pipeline');
+    $('pageWhatIf').classList.toggle('hidden', page !== 'whatif');
+    $('pageNetwork').classList.toggle('hidden', page !== 'network');
+    $('pageScale').classList.toggle('hidden', page !== 'scale');
+
+    if (updateHash && window.location.hash !== `#${page}`) {
+      history.replaceState(null, '', `#${page}`);
+    }
+
+    if (page === 'whatif') {
+      renderWhatIfView();
+    } else if (page === 'network') {
+      renderRoadMap();
+      renderHubMonitor();
+    }
+  }
+
+  // --- Custom Order Slide-Over Drawer ---
+  function openOrderDrawer() {
+    $('orderDrawerBackdrop').classList.remove('hidden');
+  }
+  function closeOrderDrawer() {
+    $('orderDrawerBackdrop').classList.add('hidden');
+  }
+
+  // --- Initialization ---
+  async function init() {
+    initTheme();
+    bindUIEvents();
+
+    const hashPage = window.location.hash.replace('#', '');
+    if (PAGES.includes(hashPage)) switchPage(hashPage, false);
+
+    try {
+      const [presets, graph, metadata, engineState] = await Promise.all([
+        apiFetch('/api/presets'),
+        apiFetch('/api/graph'),
+        apiFetch('/api/metadata'),
+        apiFetch('/api/state'),
+      ]);
+      state.presets = presets;
+      state.graph = graph;
+      state.metadata = metadata;
+      state.engineState = engineState;
+
+      populatePresets();
+      populateMetadataControls();
+      updateEngineStateUI();
+      renderRoadMap();
+      renderHubMonitor();
+
+      if (presets.length > 0) {
+        await runPreset(presets[0].id);
+      }
+    } catch (err) {
+      console.error('Init failed:', err);
+      $('outcomeCard').innerHTML = `<div class="outcome-empty accent-rose">Failed to connect to Go engine backend: ${esc(err.message)}</div>`;
+    }
+  }
+
+  // --- Populate Selects & 5 Spotlight Chips ---
+  function populatePresets() {
+    const fillSelect = (sel) => {
+      sel.innerHTML = '';
+      const groups = {};
+      state.presets.forEach((p) => {
+        if (!groups[p.category]) groups[p.category] = [];
+        groups[p.category].push(p);
+      });
+      Object.entries(groups).forEach(([cat, items]) => {
+        const og = document.createElement('optgroup');
+        og.label = cat;
+        items.forEach((p) => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = `${p.name} — ${p.title}`;
+          og.appendChild(opt);
+        });
+        sel.appendChild(og);
+      });
+    };
+
+    fillSelect($('presetSelect'));
+    fillSelect($('whatIfPresetSelect'));
+
+    // Just 5 curated spotlight story buttons to keep the Pipeline toolbar calm
+    const spotlights = [
+      { id: 'order-0001', label: 'Pre-Merger' },
+      { id: 'order-0007', label: 'Merger Shift' },
+      { id: 'order-0020', label: 'Indirect 110km' },
+      { id: 'order-0016 and 0017', label: 'Hub Rollover' },
+      { id: 'order-0022', label: 'No Route' },
+    ];
+
+    const chips = $('spotlightChips');
+    chips.innerHTML = '';
+    spotlights.forEach(({ id, label }) => {
+      const p = state.presets.find((x) => x.id === id);
+      if (!p) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'preset-chip';
+      btn.dataset.presetId = p.id;
+      btn.title = p.description;
+      btn.innerHTML = `<span class="chip-dot ${categoryDotClass(p.category)}"></span>${esc(label)}`;
+      btn.addEventListener('click', () => runPreset(p.id));
+      chips.appendChild(btn);
+    });
+  }
+
+  function populateMetadataControls() {
+    if (!state.metadata) return;
+
+    const buildAddrOptions = (selectEl) => {
+      selectEl.innerHTML = '<option value="">Quick-fill catalog…</option>';
+      const ogOld = document.createElement('optgroup');
+      ogOld.label = 'Old 3-Tier (Pre-Merger / Legacy)';
+      const ogNew = document.createElement('optgroup');
+      ogNew.label = 'New 2-Tier (Post-Merger ≥ 07-01)';
+
+      const seenNew = new Set();
+      state.metadata.mapping_rows.forEach((row) => {
+        const optOld = document.createElement('option');
+        optOld.value = JSON.stringify({ province: row.old_province, district: row.old_district, ward: row.old_ward });
+        optOld.textContent = `${row.old_ward}, ${row.old_district}, ${row.old_province}`;
+        ogOld.appendChild(optOld);
+
+        const newKey = `${row.new_province}|${row.new_ward}`;
+        if (!seenNew.has(newKey)) {
+          seenNew.add(newKey);
+          const optNew = document.createElement('option');
+          optNew.value = JSON.stringify({ province: row.new_province, district: '', ward: row.new_ward });
+          optNew.textContent = `${row.new_ward}, ${row.new_province} (2-tier)`;
+          ogNew.appendChild(optNew);
+        }
+      });
+
+      selectEl.appendChild(ogOld);
+      selectEl.appendChild(ogNew);
+    };
+
+    buildAddrOptions($('quickFromAddr'));
+    buildAddrOptions($('quickToAddr'));
+
+    const selHub = $('selBlockedHub');
+    selHub.innerHTML = '<option value="">None (All Hubs Operational)</option>';
+    (state.metadata.all_hubs || []).forEach((hub) => {
+      const opt = document.createElement('option');
+      opt.value = hub;
+      opt.textContent = `Block Hub: ${hub} (0 kg)`;
+      selHub.appendChild(opt);
+    });
+  }
+
+  // --- Event Binding ---
+  function bindUIEvents() {
+    // Top Page Tabs
+    document.querySelectorAll('.nav-tab').forEach((btn) => {
+      btn.addEventListener('click', () => switchPage(btn.dataset.page));
+    });
+
+    // Keyboard shortcuts 1-4 for crisp live presentation switching
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeOrderDrawer();
+        return;
+      }
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '1') switchPage('pipeline');
+      else if (e.key === '2') switchPage('whatif');
+      else if (e.key === '3') switchPage('network');
+      else if (e.key === '4') switchPage('scale');
+    });
+
+    // Theme toggle
+    $('btnThemeToggle')?.addEventListener('click', () => {
+      applyTheme(isLightTheme() ? 'dark' : 'light');
+    });
+
+    // Global Reset State
+    $('btnResetState').addEventListener('click', async () => {
+      const res = await apiFetch('/api/reset', { method: 'POST' });
+      state.engineState = res.state;
+      updateEngineStateUI();
+      renderHubMonitor();
+    });
+
+    // Preset selectors (Pipeline & What-If Lab)
+    $('presetSelect').addEventListener('change', (e) => {
+      if (e.target.value) runPreset(e.target.value);
+    });
+    $('whatIfPresetSelect').addEventListener('change', async (e) => {
+      if (e.target.value) {
+        await runPreset(e.target.value, { keepOverrides: true });
+        triggerSandboxUpdate();
+      }
+    });
+
+    // Drawer open / close
+    $('btnOpenDrawer').addEventListener('click', openOrderDrawer);
+    $('btnCloseDrawer').addEventListener('click', closeOrderDrawer);
+    $('orderDrawerBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('orderDrawerBackdrop')) closeOrderDrawer();
+    });
+
+    // Custom Order Form
+    $('orderForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await executeCustomOrder({ resetBefore: false });
+      closeOrderDrawer();
+      switchPage('pipeline');
+    });
+
+    $('btnNextId').addEventListener('click', () => {
+      const cur = $('inpOrderId').value.trim();
+      const m = cur.match(/^(.*?)(\d+)$/);
+      if (m) {
+        $('inpOrderId').value = m[1] + String(Number(m[2]) + 1).padStart(m[2].length, '0');
+      } else {
+        $('inpOrderId').value = `order-${Date.now().toString().slice(-4)}`;
+      }
+    });
+
+    document.querySelectorAll('[data-set-date]').forEach((btn) => {
+      btn.addEventListener('click', () => { $('inpDate').value = btn.dataset.setDate; });
+    });
+
+    ['inpWeight', 'inpL', 'inpW', 'inpH'].forEach((id) => {
+      $(id).addEventListener('input', updateVolumetricPreview);
+    });
+
+    $('quickFromAddr').addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      const a = JSON.parse(e.target.value);
+      $('inpFromProv').value = a.province || '';
+      $('inpFromDist').value = a.district || '';
+      $('inpFromWard').value = a.ward || '';
+      e.target.value = '';
+    });
+    $('quickToAddr').addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      const a = JSON.parse(e.target.value);
+      $('inpToProv').value = a.province || '';
+      $('inpToDist').value = a.district || '';
+      $('inpToWard').value = a.ward || '';
+      e.target.value = '';
+    });
+
+    $('btnTestDuplicate').addEventListener('click', async () => {
+      await executeCustomOrder({ resetBefore: false });
+      closeOrderDrawer();
+      switchPage('pipeline');
+    });
+
+    $('btnResetAndRun').addEventListener('click', async () => {
+      await executeCustomOrder({ resetBefore: true });
+      closeOrderDrawer();
+      switchPage('pipeline');
+    });
+
+    // Copy JSON
+    $('btnCopyJson').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      navigator.clipboard?.writeText($('rawJsonOutput').textContent);
+      const btn = $('btnCopyJson');
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1200);
+    });
+
+    // Page 2: What-If Lab Controls
+    document.querySelectorAll('[data-ov-date]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('chkDateOverride').checked = true;
+        $('inpOvDate').value = btn.dataset.ovDate;
+        triggerSandboxUpdate();
+      });
+    });
+
+    const sandboxInputs = [
+      'chkDateOverride', 'inpOvDate',
+      'chkDieselOverride', 'rngDiesel',
+      'chkPetrolOverride', 'rngPetrol',
+      'chkBikeMaxOverride', 'rngBikeMax',
+      'chkExtraDayOverride', 'rngExtraDay',
+      'chkCapOverride', 'rngCap',
+      'selBlockedHub',
+    ];
+    sandboxInputs.forEach((id) => {
+      const el = $(id);
+      const evt = el.type === 'range' ? 'input' : 'change';
+      el.addEventListener(evt, () => {
+        if (id === 'rngDiesel') $('chkDieselOverride').checked = true;
+        if (id === 'rngPetrol') $('chkPetrolOverride').checked = true;
+        if (id === 'rngBikeMax') $('chkBikeMaxOverride').checked = true;
+        if (id === 'rngExtraDay') $('chkExtraDayOverride').checked = true;
+        if (id === 'rngCap') $('chkCapOverride').checked = true;
+        if (id === 'inpOvDate') $('chkDateOverride').checked = true;
+        triggerSandboxUpdate();
+      });
+    });
+
+    $('btnResetOverrides').addEventListener('click', () => clearSandboxOverrides(true));
+
+    // Page 3: Quick Road & Hub Scenario Buttons
+    document.querySelectorAll('[data-map-preset]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await runPreset(btn.dataset.mapPreset);
+        document.querySelectorAll('[data-map-preset]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+    document.querySelectorAll('[data-hub-preset]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await runPreset(btn.dataset.hubPreset);
+        document.querySelectorAll('[data-hub-preset]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    // Page 4: Live Benchmark Runner
+    $('btnRunBenchmark').addEventListener('click', runLiveBenchmark);
+  }
+
+  // --- Form & Sandbox Helpers ---
+  function readOrderFromForm() {
+    const ord = {
+      order_id: $('inpOrderId').value.trim() || 'custom-0001',
+      created_at: $('inpDate').value,
+      weight_g: $('inpWeight').value === '' ? null : Number($('inpWeight').value),
+      from: {
+        province: $('inpFromProv').value.trim(),
+        district: $('inpFromDist').value.trim() || null,
+        ward: $('inpFromWard').value.trim() || null,
+      },
+      to: {
+        province: $('inpToProv').value.trim(),
+        district: $('inpToDist').value.trim() || null,
+        ward: $('inpToWard').value.trim() || null,
+      },
+    };
+    const l = $('inpL').value.trim();
+    const w = $('inpW').value.trim();
+    const h = $('inpH').value.trim();
+    if (l !== '' || w !== '' || h !== '') {
+      ord.length_cm = l === '' ? null : Number(l);
+      ord.width_cm = w === '' ? null : Number(w);
+      ord.height_cm = h === '' ? null : Number(h);
+    }
+    return ord;
+  }
+
+  function populateOrderForm(ord) {
+    if (!ord) return;
+    $('inpOrderId').value = ord.order_id || '';
+    $('inpDate').value = ord.created_at || '2025-06-30';
+    $('inpWeight').value = ord.weight_g ?? '';
+    $('inpL').value = ord.length_cm ?? '';
+    $('inpW').value = ord.width_cm ?? '';
+    $('inpH').value = ord.height_cm ?? '';
+    $('inpFromProv').value = ord.from?.province || '';
+    $('inpFromDist').value = ord.from?.district || '';
+    $('inpFromWard').value = ord.from?.ward || '';
+    $('inpToProv').value = ord.to?.province || '';
+    $('inpToDist').value = ord.to?.district || '';
+    $('inpToWard').value = ord.to?.ward || '';
+    updateVolumetricPreview();
+  }
+
+  function updateVolumetricPreview() {
+    const w = Number($('inpWeight').value);
+    const l = Number($('inpL').value);
+    const wi = Number($('inpW').value);
+    const h = Number($('inpH').value);
+    const el = $('volPreview');
+    if (l > 0 && wi > 0 && h > 0) {
+      const volG = Math.ceil((l * wi * h) / 5);
+      el.innerHTML = volG > w
+        ? `<span class="accent-amber">Volumetric ceil(${l}×${wi}×${h}/5) = <strong>${fmtNum(volG)} g</strong> overrides actual ${fmtNum(w)} g</span>`
+        : `Volumetric = ${fmtNum(volG)} g (actual ${fmtNum(w)} g is higher)`;
+    } else {
+      el.textContent = '';
+    }
+  }
+
+  function getSandboxOverrides() {
+    const ov = {};
+    let count = 0;
+
+    if ($('chkDateOverride').checked && $('inpOvDate').value) {
+      ov.date_override = $('inpOvDate').value;
+      count++;
+    }
+    if ($('chkDieselOverride').checked) {
+      ov.diesel_price_override = Number($('rngDiesel').value);
+      count++;
+    }
+    if ($('chkPetrolOverride').checked) {
+      ov.petrol_price_override = Number($('rngPetrol').value);
+      count++;
+    }
+    if ($('chkBikeMaxOverride').checked) {
+      ov.motorbike_max_km = Number($('rngBikeMax').value);
+      count++;
+    }
+    if ($('chkExtraDayOverride').checked) {
+      ov.extra_day_km = Number($('rngExtraDay').value);
+      count++;
+    }
+    if ($('chkCapOverride').checked) {
+      ov.hub_capacity_override_kg = Number($('rngCap').value);
+      count++;
+    }
+    if ($('selBlockedHub').value) {
+      ov.blocked_hub = $('selBlockedHub').value;
+      count++;
+    }
+
+    updateSandboxLabels(count);
+    if (count === 0) return null;
+    ov.dry_run = true;
+    return ov;
+  }
+
+  function updateSandboxLabels(count) {
+    $('lblDateOverride').textContent = $('chkDateOverride').checked ? $('inpOvDate').value : 'Off';
+
+    const diesel = Number($('rngDiesel').value);
+    $('lblDieselVal').textContent = `${fmtNum(diesel)} VND`;
+    const dSteps = Math.max(0, Math.floor((diesel - 18000) / 1000));
+    const dPct = Math.min(dSteps * 3, 15);
+    $('lblDieselSteps').textContent = `+${dSteps} step${dSteps === 1 ? '' : 's'} (${dPct}%${dSteps * 3 > 15 ? ' CAP' : ''})`;
+
+    const petrol = Number($('rngPetrol').value);
+    $('lblPetrolVal').textContent = `${fmtNum(petrol)} VND`;
+    const pSteps = Math.max(0, Math.floor((petrol - 20000) / 1000));
+    const pPct = Math.min(pSteps * 3, 15);
+    $('lblPetrolSteps').textContent = `+${pSteps} step${pSteps === 1 ? '' : 's'} (${pPct}%${pSteps * 3 > 15 ? ' CAP' : ''})`;
+
+    $('lblBikeMaxVal').textContent = `${$('rngBikeMax').value} km`;
+    $('lblExtraDayVal').textContent = `${$('rngExtraDay').value} km`;
+    $('lblCapVal').textContent = `${$('rngCap').value} kg`;
+
+    $('navOverrideDot').classList.toggle('hidden', count === 0);
+  }
+
+  function clearSandboxOverrides(reRender = true) {
+    $('chkDateOverride').checked = false;
+    $('chkDieselOverride').checked = false;
+    $('chkPetrolOverride').checked = false;
+    $('chkBikeMaxOverride').checked = false;
+    $('chkExtraDayOverride').checked = false;
+    $('chkCapOverride').checked = false;
+    $('selBlockedHub').value = '';
+    updateSandboxLabels(0);
+    state.whatIfResult = null;
+    if (reRender) renderWhatIfView();
+  }
+
+  function triggerSandboxUpdate() {
+    const ov = getSandboxOverrides();
+    if (!ov) {
+      state.whatIfResult = null;
+      renderWhatIfView();
+      return;
+    }
+    clearTimeout(state.debounceTimer);
+    state.debounceTimer = setTimeout(async () => {
+      if (!state.currentResult) return;
+      try {
+        const res = await apiFetch('/api/quote', {
+          method: 'POST',
+          body: JSON.stringify({
+            order: state.currentResult.order,
+            overrides: ov,
+          }),
+        });
+        state.whatIfResult = {
+          order: res.order,
+          quote: res.quote,
+          trace: res.trace,
+          baseline_quote: res.baseline_quote,
+        };
+        renderWhatIfView();
+      } catch (err) {
+        console.error('What-If preview error:', err);
+      }
+    }, 60);
+  }
+
+  // --- Execution Flows ---
+  async function runPreset(presetId, { keepOverrides = false } = {}) {
+    const preset = state.presets.find((p) => p.id === presetId);
+    if (!preset) return;
+
+    if (!keepOverrides) clearSandboxOverrides(false);
+    state.activePreset = preset;
+
+    $('presetSelect').value = preset.id;
+    $('whatIfPresetSelect').value = preset.id;
+    document.querySelectorAll('#spotlightChips .preset-chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.presetId === preset.id);
+    });
+
+    $('presetInfoBar').classList.remove('hidden');
+    $('presetCatBadge').className = `badge ${categoryBadgeClass(preset.category)}`;
+    $('presetCatBadge').textContent = preset.category;
+    $('presetDesc').textContent = preset.description;
+
+    try {
+      const res = await apiFetch('/api/quote-batch', {
+        method: 'POST',
+        body: JSON.stringify({
+          orders: preset.orders,
+          reset_before: true,
+        }),
+      });
+
+      state.engineState = res.state;
+      state.batchResults = res.results;
+      state.activeBatchIdx = res.results.length - 1;
+      state.currentResult = res.results[state.activeBatchIdx];
+
+      renderVerificationBadge(preset, res.results);
+      renderSequenceStepper();
+
+      populateOrderForm(state.currentResult.order);
+      state.selectedStage = preset.focus_stage || (state.currentResult.trace.failed_stage || 1);
+
+      updateEngineStateUI();
+      renderAllViews();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function executeCustomOrder({ resetBefore = false } = {}) {
+    const order = readOrderFromForm();
+    try {
+      const res = await apiFetch('/api/quote', {
+        method: 'POST',
+        body: JSON.stringify({ order, reset_before: resetBefore }),
+      });
+
+      state.engineState = res.state;
+      state.currentResult = {
+        order: res.order,
+        quote: res.quote,
+        trace: res.trace,
+      };
+      state.batchResults = [];
+      state.whatIfResult = null;
+      $('sequenceStepper').classList.add('hidden');
+      $('presetVerifyBadge').classList.add('hidden');
+      $('presetInfoBar').classList.remove('hidden');
+      $('presetCatBadge').className = 'badge';
+      $('presetCatBadge').textContent = 'Custom';
+      $('presetDesc').textContent = `Custom order ${order.order_id} (${order.from.province} → ${order.to.province})`;
+
+      if (res.trace.failed_stage > 0) state.selectedStage = res.trace.failed_stage;
+      else if (res.quote.duplicate) state.selectedStage = 1;
+
+      updateEngineStateUI();
+      renderAllViews();
+    } catch (err) {
+      console.error('Custom order error:', err);
+    }
+  }
+
+  function renderVerificationBadge(preset, results) {
+    const vb = $('presetVerifyBadge');
+    if (!preset.expected || preset.expected.length !== results.length) {
+      vb.classList.add('hidden');
+      return;
+    }
+    const allMatch = results.every((r, i) => JSON.stringify(r.quote) === JSON.stringify(preset.expected[i]));
+    vb.classList.remove('hidden', 'warn');
+    vb.textContent = allMatch ? `✓ Official Match (${results.length}/${results.length})` : 'Differs from snapshot';
+    if (!allMatch) vb.classList.add('warn');
+  }
+
+  function renderSequenceStepper() {
+    const el = $('sequenceStepper');
+    if (state.batchResults.length <= 1) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    let html = `<span class="seq-label">Sequence:</span>`;
+    state.batchResults.forEach((item, idx) => {
+      const q = item.quote;
+      const tr = item.trace;
+      let sub = q.status.toUpperCase();
+      if (q.duplicate) sub = 'DUPLICATE HIT';
+      else if (q.pickup_date && tr.stage6?.hub_shifted_across_merger) sub = `${q.pickup_date} · HUB SHIFT`;
+      else if (q.pickup_date && tr.stage6?.rollover_days > 0) sub = `${q.pickup_date} (+${tr.stage6.rollover_days}d)`;
+      else if (q.pickup_date) sub = q.pickup_date;
+
+      html += `
+        <button type="button" class="seq-step-btn ${idx === state.activeBatchIdx ? 'active' : ''}" data-seq-idx="${idx}">
+          <span class="mono">#${idx + 1} ${esc(q.order_id)}</span>
+          <span class="badge ${q.duplicate ? 'badge-violet' : (tr.stage6?.rollover_days > 0 ? 'badge-amber' : 'badge-emerald')}">${esc(sub)}</span>
+        </button>`;
+    });
+    el.innerHTML = html;
+
+    el.querySelectorAll('[data-seq-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.seqIdx);
+        state.activeBatchIdx = idx;
+        state.currentResult = state.batchResults[idx];
+        populateOrderForm(state.currentResult.order);
+        if (state.currentResult.quote.duplicate) state.selectedStage = 1;
+        else if (state.currentResult.trace.failed_stage > 0) state.selectedStage = state.currentResult.trace.failed_stage;
+        renderSequenceStepper();
+        renderAllViews();
+      });
+    });
+  }
+
+  function updateEngineStateUI() {
+    $('cacheCount').textContent = fmtNum(state.engineState.cache_size || 0);
+    $('hubDaysCount').textContent = fmtNum((state.engineState.hub_snapshots || []).length);
+  }
+
+  function renderAllViews() {
+    if (!state.currentResult) return;
+    const { trace } = state.currentResult;
+    $('latencyBadge').textContent = `${trace.duration_us < 1 ? trace.duration_us.toFixed(2) : trace.duration_us.toFixed(1)} µs`;
+
+    renderOutcomeCard();
+    renderPipelineGraph();
+    renderStageInspector();
+    renderWhatIfView();
+    renderRoadMap();
+    renderHubMonitor();
+    $('rawJsonOutput').textContent = JSON.stringify(state.currentResult.quote, null, 2);
+  }
+
+  // --- Page 1: Outcome Card & Streamlined 6-Stage Pipeline ---
+  function renderOutcomeCard() {
+    const { quote: q, trace: tr } = state.currentResult;
+    const card = $('outcomeCard');
+
+    let statusClass = 'status-quoted';
+    let pillClass = 'quoted';
+    let statusText = 'QUOTED';
+    if (q.duplicate) {
+      statusClass = 'status-duplicate';
+      pillClass = 'duplicate';
+      statusText = 'DUPLICATE HIT';
+    } else if (q.status === 'rejected') {
+      statusClass = 'status-rejected';
+      pillClass = 'rejected';
+      statusText = `REJECTED · ${q.reason || 'ERROR'}`;
+    }
+
+    card.className = `outcome-card ${statusClass}`;
+    const rightHero = q.status === 'quoted'
+      ? `<div class="outcome-price">${fmtNum(q.total)} <small>VND</small></div>`
+      : `<div class="outcome-price accent-rose">${esc(q.reason)}</div>`;
+
+    const vehicleStr = tr.stage4?.vehicle ? tr.stage4.vehicle : '—';
+    const distStr = q.distance_km != null ? `${fmtNum(q.distance_km)} km` : '—';
+    const datesStr = q.pickup_date ? `${q.pickup_date} → ${q.promised_date}` : '—';
+
+    card.innerHTML = `
+      <div class="outcome-top">
+        <div class="outcome-status-wrap">
+          <span class="status-pill ${pillClass}">${esc(statusText)}</span>
+          <span class="mono" style="font-weight:700;">${esc(q.order_id)}</span>
+        </div>
+        ${rightHero}
+      </div>
+      <div class="outcome-facts">
+        <span>Lane <strong>${esc(q.lane || '—')}</strong></span>
+        <span>Vehicle <strong>${esc(vehicleStr)}</strong></span>
+        <span>Road <strong>${esc(distStr)}</strong></span>
+        <span>Dates <strong>${esc(datesStr)}</strong></span>
+      </div>
+    `;
+  }
+
+  function renderPipelineGraph() {
+    const { trace: tr } = state.currentResult;
+    const s1 = tr.stage1, s2 = tr.stage2, s3 = tr.stage3, s4 = tr.stage4, s5 = tr.stage5, s6 = tr.stage6;
+
+    // Max 1 highlight badge + 1 status pill per card to eliminate visual clutter
+    const stages = [
+      {
+        num: 1,
+        name: 'Ingest & Deduplication',
+        status: s1.status,
+        callout: s1.cache_hit ? { text: 'CACHE HIT', cls: 'badge-violet' } : null,
+        reason: s1.rejection_reason,
+        summary: s1.cache_hit
+          ? `Idempotent hit for <code>${esc(s1.order_id)}</code> — bypassed Stages 2–6`
+          : s1.status === 'failed'
+            ? `Failed AC-04 check: <span class="accent-rose mono">${esc(s1.rejection_reason)}</span>`
+            : `Passed AC-04 validation · Date <code>${esc(s1.effective_date)}</code>`,
+      },
+      {
+        num: 2,
+        name: 'Temporal Address Resolution',
+        status: s2.status,
+        callout: s2.status !== 'skipped'
+          ? { text: s2.post_merger ? 'POST-MERGER' : 'PRE-MERGER', cls: s2.post_merger ? 'badge-amber' : 'badge-cyan' }
+          : null,
+        reason: s2.rejection_reason,
+        summary: s2.status === 'skipped'
+          ? 'Skipped'
+          : s2.status === 'failed'
+            ? `Address lookup failed: <span class="accent-rose mono">${esc(s2.rejection_reason)}</span>`
+            : `<code>${esc(s2.from.resolved_province)}</code> → <code>${esc(s2.to.resolved_province)}</code>${(s2.from.prefix_stripped || s2.to.prefix_stripped) ? ' · prefixes normalized' : ''}`,
+      },
+      {
+        num: 3,
+        name: 'Lane & Policy Classifier',
+        status: s3.status,
+        callout: s3.lane ? { text: s3.lane, cls: 'badge-cyan' } : null,
+        summary: s3.status === 'skipped'
+          ? 'Skipped'
+          : `${esc(s3.comparison_rule)}${s3.distance_rule_active ? ' · Dijkstra ON' : ''}`,
+      },
+      {
+        num: 4,
+        name: 'Vehicle & Dijkstra Routing',
+        status: s4.status,
+        callout: s4.indirect_beat
+          ? { text: 'INDIRECT BEAT', cls: 'badge-cyan' }
+          : (s4.vehicle ? { text: s4.vehicle.toUpperCase(), cls: s4.vehicle === 'motorbike' ? 'badge-emerald' : 'badge-amber' } : null),
+        reason: s4.rejection_reason,
+        summary: s4.status === 'skipped'
+          ? 'Skipped'
+          : s4.status === 'failed'
+            ? `<span class="accent-rose">No road path: ${esc(s4.from_depot)} ✕ ${esc(s4.to_depot)}</span>`
+            : s4.mode === 'dijkstra'
+              ? `<code>${esc((s4.path_nodes || []).join(' → '))}</code> · <strong>${fmtNum(s4.distance_km)} km</strong>${s4.extra_days > 0 ? ` (+${s4.extra_days}d)` : ''}`
+              : esc(s4.vehicle_reason),
+      },
+      {
+        num: 5,
+        name: 'Pricing & 3 Roundings',
+        status: s5.status,
+        callout: s5.volumetric_override
+          ? { text: 'VOLUMETRIC', cls: 'badge-amber' }
+          : (s5.status === 'passed' ? { text: fmtVND(s5.total), cls: 'badge-emerald' } : null),
+        summary: s5.status === 'skipped'
+          ? 'Skipped'
+          : `<code>${fmtNum(s5.chargeable_weight_g)}g</code> · Base ${fmtNum(s5.base_fee)} + ${s5.applied_pct}% ${esc(s5.fuel_type)} (${fmtNum(s5.surcharge)}) → <strong>${fmtVND(s5.total)}</strong>`,
+      },
+      {
+        num: 6,
+        name: 'Hub Capacity & Dispatch',
+        status: s6.status,
+        callout: s6.hub_shifted_across_merger
+          ? { text: 'HUB SHIFT', cls: 'badge-amber' }
+          : (s6.rollover_days > 0 ? { text: `+${s6.rollover_days}d ROLLOVER`, cls: 'badge-amber' } : null),
+        reason: s6.rejection_reason,
+        summary: s6.status === 'skipped'
+          ? 'Skipped'
+          : s6.status === 'failed'
+            ? `<span class="accent-rose">${esc(s6.order_hub)} daily cap (${fmtKg(s6.order_date_daily_cap_g)}) exceeded</span>`
+            : `Hub <code>${esc(s6.final_hub)}</code> (${fmtKg(s6.remaining_after_g)} left) · <code>${esc(s6.pickup_date)} → ${esc(s6.promised_date)}</code>`,
+      },
+    ];
+
+    const container = $('pipelineGraph');
+    let html = '';
+    stages.forEach((st, idx) => {
+      if (idx > 0) {
+        const prev = stages[idx - 1];
+        const connCls = prev.status === 'passed' ? (st.status === 'failed' ? 'failed' : 'active') : 'skipped';
+        html += `<div class="stage-connector ${connCls}"></div>`;
+      }
+      const statusBadge = st.status === 'passed'
+        ? ''
+        : (st.status === 'failed'
+          ? `<span class="badge badge-rose">${esc(st.reason || 'FAIL')}</span>`
+          : st.status === 'cached_duplicate'
+            ? ''
+            : `<span class="badge">SKIP</span>`);
+      const calloutHtml = st.callout ? `<span class="badge ${st.callout.cls}">${esc(st.callout.text)}</span>` : '';
+
+      html += `
+        <div class="stage-node st-${esc(st.status)} ${state.selectedStage === st.num ? 'selected' : ''}" data-stage-num="${st.num}">
+          <div class="stage-head">
+            <div class="stage-title-wrap">
+              <span class="stage-num">${st.num}</span>
+              <span class="stage-name">${esc(st.name)}</span>
+            </div>
+            <div class="stage-badges">${calloutHtml}${statusBadge}</div>
+          </div>
+          <div class="stage-summary">${st.summary}</div>
+        </div>
+      `;
+    });
+
+    container.innerHTML = html;
+    container.querySelectorAll('[data-stage-num]').forEach((node) => {
+      node.addEventListener('click', () => {
+        state.selectedStage = Number(node.dataset.stageNum);
+        container.querySelectorAll('.stage-node').forEach((n) => {
+          n.classList.toggle('selected', Number(n.dataset.stageNum) === state.selectedStage);
+        });
+        renderStageInspector();
+      });
+    });
+  }
+
+  // --- Page 1 Right: Stage Inspector ---
+  function renderStageInspector() {
+    const el = $('inspectorContent');
+    if (!state.currentResult) return;
+    const { trace: tr } = state.currentResult;
+    const n = state.selectedStage;
+
+    if (n === 1) {
+      const s = tr.stage1;
+      el.innerHTML = `
+        <div class="insp-header">
+          <div>
+            <div class="insp-title">Stage 1 · Ingest &amp; Deduplication</div>
+            <div class="insp-sub">Idempotency cache + 5-step AC-04 validation</div>
+          </div>
+          <span class="badge ${s.status === 'passed' ? 'badge-emerald' : s.status === 'cached_duplicate' ? 'badge-violet' : 'badge-rose'}">${esc(s.status.toUpperCase())}</span>
+        </div>
+
+        <div class="insp-card">
+          <div class="insp-card-title">Ingestion Telemetry</div>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">Order ID</div><div class="kv-v">${esc(s.order_id)}</div></div>
+            <div class="kv-item"><div class="kv-k">Payload SHA256</div><div class="kv-v">${esc(s.payload_hash)}</div></div>
+            <div class="kv-item"><div class="kv-k">Effective Date</div><div class="kv-v">${esc(s.effective_date)}</div></div>
+            <div class="kv-item"><div class="kv-k">Dedupe Cache</div><div class="kv-v">${s.cache_hit ? 'HIT (duplicate: true)' : `MISS (${s.cache_size_before} → ${s.cache_size_after})`}</div></div>
+          </div>
+        </div>
+
+        <div class="insp-card">
+          <div class="insp-card-title">Validation Checks (AC-04 Priority Order)</div>
+          <div class="check-list">
+            ${(s.validations || []).map((v) => `
+              <div class="check-row ${esc(v.status)}">
+                <span class="check-icon ${v.status === 'passed' ? 'accent-emerald' : v.status === 'failed' ? 'accent-rose' : 'muted'}">
+                  ${v.status === 'passed' ? '✓' : v.status === 'failed' ? '✕' : '–'}
+                </span>
+                <div class="check-body">
+                  <div class="check-code">${esc(v.code)} · ${esc(v.label)}</div>
+                  <div class="check-detail">${esc(v.detail)}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (n === 2) {
+      const s = tr.stage2;
+      if (s.status === 'skipped') { el.innerHTML = skippedInspector(2, 'Temporal Address Resolution'); return; }
+      const renderSide = (label, d) => `
+        <div class="insp-card">
+          <div class="insp-card-title">${esc(label)} · ${esc(d.input_format.replace(/_/g, ' '))}</div>
+          <div class="addr-diff-card">
+            <div class="kv-k">Raw Input</div>
+            <div class="mono">${esc([d.raw_ward, d.raw_district, d.raw_province].filter(Boolean).join(', '))}</div>
+            <div class="kv-k" style="margin-top:4px;">Normalized (Unicode NFC + Prefix Strip) ${d.prefix_stripped ? '<span class="badge badge-cyan">STRIPPED</span>' : ''}</div>
+            <div class="mono accent-cyan">${esc([d.norm_ward, d.norm_district, d.norm_province].filter(Boolean).join(' | '))}</div>
+            ${d.mapping_key ? `<div class="kv-k" style="margin-top:4px;">Lookup Key (mapping.csv)</div><div class="mono">${esc(d.mapping_key)}</div>` : ''}
+            ${d.error
+              ? `<div class="accent-rose mono" style="margin-top:6px;">✕ ${esc(d.error)}</div>`
+              : `
+                <div class="kv-grid" style="margin-top:6px;">
+                  <div class="kv-item"><div class="kv-k">Resolved Province</div><div class="kv-v">${esc(d.resolved_province)}</div></div>
+                  <div class="kv-item"><div class="kv-k">Resolved Ward / Dist</div><div class="kv-v">${esc(d.resolved_ward || d.resolved_district || '—')}</div></div>
+                  <div class="kv-item"><div class="kv-k">Region</div><div class="kv-v">${esc(d.region)}</div></div>
+                  <div class="kv-item"><div class="kv-k">Road Depot (Old Prov)</div><div class="kv-v accent-amber">${esc(d.depot)}</div></div>
+                </div>
+              `}
+          </div>
+        </div>
+      `;
+      el.innerHTML = `
+        <div class="insp-header">
+          <div>
+            <div class="insp-title">Stage 2 · Temporal Address Resolution</div>
+            <div class="insp-sub">${esc(s.era_label)} · Cutoff ${esc(s.merger_date)}</div>
+          </div>
+          <span class="badge ${s.post_merger ? 'badge-amber' : 'badge-cyan'}">${s.post_merger ? 'POST-MERGER' : 'PRE-MERGER'}</span>
+        </div>
+        ${renderSide('Origin (From)', s.from)}
+        ${s.to && s.to.raw_province ? renderSide('Destination (To)', s.to) : ''}
+      `;
+      return;
+    }
+
+    if (n === 3) {
+      const s = tr.stage3;
+      if (s.status === 'skipped') { el.innerHTML = skippedInspector(3, 'Lane & Policy Classifier'); return; }
+      el.innerHTML = `
+        <div class="insp-header">
+          <div>
+            <div class="insp-title">Stage 3 · Lane &amp; Policy Date-Gating</div>
+            <div class="insp-sub">AC-01 Lane classification + AC-10 Distance rule gate</div>
+          </div>
+          <span class="badge badge-cyan">${esc(s.lane)}</span>
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">Lane Decision</div>
+          <div class="formula-box">${esc(s.comparison_rule)}</div>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">Assigned Lane</div><div class="kv-v accent-cyan">${esc(s.lane)}</div></div>
+            <div class="kv-item"><div class="kv-k">Base Transit Days</div><div class="kv-v">${tr.stage5?.lane_config?.transit_days ?? '—'} day(s)</div></div>
+          </div>
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">Temporal Policy Gates</div>
+          <div class="check-list">
+            <div class="check-row passed">
+              <span class="check-icon accent-emerald">✓</span>
+              <div class="check-body"><div class="check-code">2025-06-28 · Fuel Price Board</div><div class="check-detail">Order date ${esc(tr.stage1.effective_date)}</div></div>
+            </div>
+            <div class="check-row ${tr.stage2.post_merger ? 'passed' : 'skipped'}">
+              <span class="check-icon ${tr.stage2.post_merger ? 'accent-amber' : 'muted'}">${tr.stage2.post_merger ? '★' : '–'}</span>
+              <div class="check-body"><div class="check-code">2025-07-01 · Merger Day (${tr.stage2.post_merger ? 'ACTIVE' : 'INACTIVE'})</div><div class="check-detail">${tr.stage2.post_merger ? '63→34 mapping active; LOCAL compares Ward' : '63 provinces intact; LOCAL compares District'}</div></div>
+            </div>
+            <div class="check-row ${s.distance_rule_active ? 'passed' : 'skipped'}">
+              <span class="check-icon ${s.distance_rule_active ? 'accent-cyan' : 'muted'}">${s.distance_rule_active ? '★' : '–'}</span>
+              <div class="check-body"><div class="check-code">${esc(s.roads_effective_date)} · Distance Routing (${s.distance_rule_active ? 'ACTIVE' : 'INACTIVE'})</div><div class="check-detail">${esc(s.policy_mode)}</div></div>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (n === 4) {
+      const s = tr.stage4;
+      if (s.status === 'skipped') { el.innerHTML = skippedInspector(4, 'Vehicle & Dijkstra Routing'); return; }
+      el.innerHTML = `
+        <div class="insp-header">
+          <div>
+            <div class="insp-title">Stage 4 · Vehicle &amp; Dijkstra Routing</div>
+            <div class="insp-sub">${s.mode === 'dijkstra' ? 'Min-heap shortest path on road network' : 'Pre-September lane-based vehicle policy'}</div>
+          </div>
+          <button type="button" id="btnJumpMap" class="btn btn-ghost btn-xs">View on Road Map →</button>
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">Routing Decision</div>
+          <div class="formula-box">${esc(s.vehicle_reason)}</div>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">Origin Depot</div><div class="kv-v">${esc(s.from_depot)}</div></div>
+            <div class="kv-item"><div class="kv-k">Dest Depot</div><div class="kv-v">${esc(s.to_depot)}</div></div>
+            <div class="kv-item"><div class="kv-k">Vehicle</div><div class="kv-v accent-emerald">${esc(s.vehicle || '—')}</div></div>
+            <div class="kv-item"><div class="kv-k">Shortest Distance</div><div class="kv-v accent-cyan">${s.distance_km != null ? `${fmtNum(s.distance_km)} km` : (s.mode === 'dijkstra' ? 'NO ROUTE' : 'N/A')}</div></div>
+            <div class="kv-item"><div class="kv-k">Motorbike Cutoff</div><div class="kv-v">≤ ${fmtNum(s.motorbike_max_km)} km</div></div>
+            <div class="kv-item"><div class="kv-k">Extra Transit Days</div><div class="kv-v">+${s.extra_days}d (floor(km / ${fmtNum(s.extra_day_km)}))</div></div>
+          </div>
+        </div>
+        ${s.indirect_beat ? `
+          <div class="insp-card" style="border-color: var(--cyan-border); background: var(--cyan-bg);">
+            <div class="insp-card-title accent-cyan">★ Dijkstra Beat the Direct Road</div>
+            <div style="font-size:12.5px;">Direct <strong>${esc(s.from_depot)} → ${esc(s.to_depot)}</strong> is <span class="mono accent-rose">${fmtNum(s.direct_distance_km)} km</span>, while the ${s.path_hops.length}-hop path is <span class="mono accent-cyan">${fmtNum(s.distance_km)} km</span> (saves ${fmtNum(s.direct_distance_km - s.distance_km)} km).</div>
+          </div>
+        ` : ''}
+        ${s.path_hops && s.path_hops.length > 0 ? `
+          <div class="insp-card">
+            <div class="insp-card-title">Shortest Path Hops (${s.path_hops.length})</div>
+            <table class="hop-table">
+              <thead><tr><th>Hop</th><th>From</th><th>To</th><th>Distance</th></tr></thead>
+              <tbody>
+                ${s.path_hops.map((h, i) => `
+                  <tr><td class="mono muted">#${i + 1}</td><td>${esc(h.from)}</td><td>${esc(h.to)}</td><td class="mono accent-cyan">${fmtNum(h.km)} km</td></tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : ''}
+      `;
+      $('btnJumpMap')?.addEventListener('click', () => switchPage('network'));
+      return;
+    }
+
+    if (n === 5) {
+      const s = tr.stage5;
+      if (s.status === 'skipped') { el.innerHTML = skippedInspector(5, 'Pricing & 3 Roundings'); return; }
+      el.innerHTML = `
+        <div class="insp-header">
+          <div>
+            <div class="insp-title">Stage 5 · Pricing &amp; Fuel Surcharge</div>
+            <div class="insp-sub">Chargeable weight, tiered blocks &amp; 3 discrete roundings</div>
+          </div>
+          <span class="badge badge-emerald">${fmtVND(s.total)}</span>
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">Weight &amp; Base Fee</div>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">Actual Weight</div><div class="kv-v">${fmtNum(s.actual_weight_g)} g</div></div>
+            <div class="kv-item"><div class="kv-k">Volumetric Weight</div><div class="kv-v ${s.volumetric_override ? 'accent-amber' : ''}">${s.has_dimensions ? `${fmtNum(s.volumetric_weight_g)} g` : 'N/A'}</div></div>
+            <div class="kv-item"><div class="kv-k">Chargeable Weight</div><div class="kv-v accent-emerald">${fmtNum(s.chargeable_weight_g)} g</div></div>
+            <div class="kv-item"><div class="kv-k">Base Fee</div><div class="kv-v">${fmtVND(s.base_fee)}</div></div>
+          </div>
+          <div class="formula-box">${esc(s.base_fee_formula)}</div>
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">Stepped Fuel Surcharge (${esc(s.fuel_type.toUpperCase())})</div>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">Fuel Price (Board ${esc(s.fuel_board_date)})</div><div class="kv-v">${fmtVND(s.fuel_price)}</div></div>
+            <div class="kv-item"><div class="kv-k">Reference Price</div><div class="kv-v">${fmtVND(s.ref_price)}</div></div>
+            <div class="kv-item"><div class="kv-k">Steps (/${fmtNum(s.step_size)} VND)</div><div class="kv-v">${s.steps} step(s) → ${s.applied_pct}%${s.capped ? ' (CAP)' : ''}</div></div>
+            <div class="kv-item"><div class="kv-k">Surcharge</div><div class="kv-v accent-amber">${fmtVND(s.surcharge)}</div></div>
+          </div>
+          <div class="formula-box">${esc(s.surcharge_formula)}</div>
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">The 3 Discrete Roundings</div>
+          ${(s.roundings || []).map((r) => `
+            <div class="rounding-row">
+              <div class="rounding-top">
+                <span class="rounding-name">#${r.step} · ${esc(r.name)}</span>
+                <span class="badge ${r.applied ? 'badge-emerald' : ''}">${r.applied ? 'APPLIED' : 'NO-OP'}</span>
+              </div>
+              <div class="rounding-expr">${esc(r.raw_expr)}</div>
+              <div class="rounding-res">→ ${esc(r.result_value)}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      return;
+    }
+
+    if (n === 6) {
+      const s = tr.stage6;
+      if (s.status === 'skipped') { el.innerHTML = skippedInspector(6, 'Hub Capacity & Dispatch'); return; }
+      el.innerHTML = `
+        <div class="insp-header">
+          <div>
+            <div class="insp-title">Stage 6 · Hub Capacity &amp; Dispatch</div>
+            <div class="insp-sub">${esc(s.hub_type)} · O(1) firstAvailable frontier</div>
+          </div>
+          <button type="button" id="btnJumpHubs" class="btn btn-ghost btn-xs">Open Hub Monitor →</button>
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">Hub Allocation &amp; SLA</div>
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-k">Order-Date Hub</div><div class="kv-v">${esc(s.order_hub)} (${fmtKg(s.order_date_daily_cap_g)})</div></div>
+            <div class="kv-item"><div class="kv-k">Pickup Hub</div><div class="kv-v ${s.hub_shifted_across_merger ? 'accent-amber' : 'accent-emerald'}">${esc(s.final_hub)} (${fmtKg(s.final_hub_daily_cap_g)})</div></div>
+            <div class="kv-item"><div class="kv-k">Pickup Date</div><div class="kv-v">${esc(s.pickup_date || 'REJECTED')}</div></div>
+            <div class="kv-item"><div class="kv-k">Promised Date</div><div class="kv-v">${esc(s.promised_date || '—')} (${s.transit_days}+${s.extra_days}d)</div></div>
+          </div>
+          ${s.hub_shifted_across_merger ? `
+            <div class="formula-box merger-callout">
+              ★ Rollover crossed Merger Day (2025-07-01): Hub shifted from ${esc(s.order_hub)} (${fmtKg(s.order_date_daily_cap_g)}) → ${esc(s.final_hub)} (${fmtKg(s.final_hub_daily_cap_g)})!
+            </div>
+          ` : ''}
+        </div>
+        <div class="insp-card">
+          <div class="insp-card-title">Day-by-Day Calendar Search</div>
+          <div class="check-list">
+            ${(s.checked_days || []).map((d) => `
+              <div class="check-row ${d.selected ? 'passed' : d.fast_forwarded ? 'skipped' : 'failed'}">
+                <span class="check-icon ${d.selected ? 'accent-emerald' : d.fast_forwarded ? 'accent-cyan' : 'accent-amber'}">
+                  ${d.selected ? '✓' : d.fast_forwarded ? '⏩' : '↷'}
+                </span>
+                <div class="check-body">
+                  <div class="check-code">${esc(d.date)} · ${esc(d.hub)} (Cap ${fmtKg(d.daily_cap_g)})</div>
+                  <div class="check-detail">${esc(d.note)}</div>
+                  ${!d.fast_forwarded ? `<div class="check-detail mono">Remaining: ${fmtKg(d.remaining_before_g)} → ${fmtKg(d.remaining_after_g)}</div>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      $('btnJumpHubs')?.addEventListener('click', () => switchPage('network'));
+    }
+  }
+
+  function skippedInspector(num, title) {
+    return `
+      <div class="insp-header">
+        <div><div class="insp-title">Stage ${num} · ${esc(title)}</div><div class="insp-sub">Did not execute for this order</div></div>
+        <span class="badge">SKIPPED</span>
+      </div>
+      <div class="empty-hint">Pipeline terminated before Stage ${num}.</div>
+    `;
+  }
+
+  // --- Page 2: What-If Lab Side-by-Side Comparison ---
+  function renderWhatIfView() {
+    const compareCard = $('whatIfCompareCard');
+    const impactCard = $('whatIfStageImpact');
+    if (!state.currentResult) return;
+
+    const base = state.currentResult;
+    const bq = base.quote;
+    const btr = base.trace;
+
+    const ov = state.whatIfResult;
+    const hasOv = Boolean(ov && ov.trace?.active_overrides?.length);
+    const wq = hasOv ? ov.quote : bq;
+    const wtr = hasOv ? ov.trace : btr;
+
+    const fmtStatus = (q) => q.status === 'rejected' ? `REJECTED (${q.reason})` : (q.duplicate ? 'DUPLICATE' : 'QUOTED');
+    const rows = [
+      { label: 'Status', a: fmtStatus(bq), b: fmtStatus(wq), changed: fmtStatus(bq) !== fmtStatus(wq) },
+      { label: 'Effective Date', a: btr.stage1.effective_date, b: wtr.stage1.effective_date, changed: btr.stage1.effective_date !== wtr.stage1.effective_date },
+      { label: 'Lane', a: bq.lane || '—', b: wq.lane || '—', changed: bq.lane !== wq.lane },
+      { label: 'Vehicle', a: btr.stage4?.vehicle || '—', b: wtr.stage4?.vehicle || '—', changed: btr.stage4?.vehicle !== wtr.stage4?.vehicle },
+      { label: 'Road Distance', a: bq.distance_km != null ? `${fmtNum(bq.distance_km)} km` : '—', b: wq.distance_km != null ? `${fmtNum(wq.distance_km)} km` : '—', changed: bq.distance_km !== wq.distance_km },
+      { label: 'Base Fee', a: fmtVND(bq.base), b: fmtVND(wq.base), changed: bq.base !== wq.base },
+      { label: 'Fuel Surcharge', a: fmtVND(bq.surcharge), b: fmtVND(wq.surcharge), changed: bq.surcharge !== wq.surcharge },
+      { label: 'Pickup → Promised', a: bq.pickup_date ? `${bq.pickup_date} → ${bq.promised_date}` : '—', b: wq.pickup_date ? `${wq.pickup_date} → ${wq.promised_date}` : '—', changed: bq.pickup_date !== wq.pickup_date || bq.promised_date !== wq.promised_date },
+    ];
+
+    let totalDeltaHtml = '';
+    if (hasOv && bq.total != null && wq.total != null && bq.total !== wq.total) {
+      const d = wq.total - bq.total;
+      totalDeltaHtml = `<span class="delta-pill ${d > 0 ? 'up' : 'down'}">${d > 0 ? '+' : ''}${fmtNum(d)} VND</span>`;
+    } else if (hasOv && bq.status !== wq.status) {
+      totalDeltaHtml = `<span class="delta-pill changed">STATUS CHANGED</span>`;
+    }
+
+    compareCard.innerHTML = `
+      <div class="compare-banner">
+        <div>
+          <div class="insp-title">Baseline vs. What-If · <span class="mono">${esc(bq.order_id)}</span></div>
+          <div class="insp-sub">${hasOv ? `Active rules: ${esc(wtr.active_overrides.join(' · '))}` : 'Toggle any rule on the left to preview live impact.'}</div>
+        </div>
+        ${hasOv ? `<span class="badge badge-amber">${wtr.active_overrides.length} RULE${wtr.active_overrides.length > 1 ? 'S' : ''} ACTIVE</span>` : `<span class="badge">BASELINE ONLY</span>`}
+      </div>
+
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th>Attribute</th>
+            <th>Baseline Engine</th>
+            <th>With Rule Changes</th>
+            <th>Delta</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r) => `
+            <tr class="${hasOv && r.changed ? 'row-changed' : ''}">
+              <td class="muted">${esc(r.label)}</td>
+              <td class="mono">${esc(r.a)}</td>
+              <td class="mono ${hasOv && r.changed ? 'accent-amber' : ''}">${hasOv ? esc(r.b) : '<span class="muted">—</span>'}</td>
+              <td>${hasOv && r.changed ? '<span class="delta-pill changed">CHANGED</span>' : '<span class="muted">—</span>'}</td>
+            </tr>
+          `).join('')}
+          <tr class="row-total ${hasOv && bq.total !== wq.total ? 'row-changed' : ''}">
+            <td>Total Quote</td>
+            <td class="mono">${fmtVND(bq.total)}</td>
+            <td class="mono ${hasOv && bq.total !== wq.total ? 'accent-amber' : ''}">${hasOv ? (wq.total != null ? fmtVND(wq.total) : esc(wq.reason)) : '<span class="muted">—</span>'}</td>
+            <td>${totalDeltaHtml || '<span class="muted">—</span>'}</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    // Stage Impact Summary
+    if (!hasOv) {
+      impactCard.innerHTML = `
+        <div class="insp-title" style="margin-bottom:4px;">Suggested Live Rule Demos</div>
+        <div class="insp-sub" style="margin-bottom:10px;">Great 10-second experiments during the evaluator Q&amp;A:</div>
+        <ul class="arch-list">
+          <li><strong>Merger Day Price Drop:</strong> Load <code>order-0001</code>, click <code>07-01 Merger</code> → watches total drop from <code>36,000</code> to <code>26,000 VND</code>.</li>
+          <li><strong>Vehicle Threshold Flip:</strong> Load <code>order-0019</code> (70 km Truck), slide <strong>Motorbike Max Distance</strong> to <code>80 km</code> → flips to Motorbike (petrol).</li>
+          <li><strong>Fuel Cap Demonstration:</strong> Slide <strong>Diesel Price</strong> to <code>24,000 VND</code> → hits the <code>15%</code> surcharge cap automatically.</li>
+          <li><strong>Hub Outage Simulation:</strong> Select <code>Đông Nam Bộ</code> under <strong>Simulate Hub Outage</strong> → instant <code>TOO_HEAVY</code> rejection.</li>
+        </ul>
+      `;
+      return;
+    }
+
+    const impacts = [];
+    if (btr.stage1.status !== wtr.stage1.status || btr.stage1.effective_date !== wtr.stage1.effective_date) {
+      impacts.push({ stage: 1, title: 'Ingest & Validation', text: `Date ${btr.stage1.effective_date} → ${wtr.stage1.effective_date} (${wtr.stage1.status})` });
+    }
+    if (btr.stage2.post_merger !== wtr.stage2.post_merger || btr.stage2.status !== wtr.stage2.status) {
+      impacts.push({ stage: 2, title: 'Address Resolution', text: `${btr.stage2.era_label || '—'} → ${wtr.stage2.era_label || wtr.stage2.rejection_reason}` });
+    }
+    if (btr.stage3.lane !== wtr.stage3.lane || btr.stage3.distance_rule_active !== wtr.stage3.distance_rule_active) {
+      impacts.push({ stage: 3, title: 'Lane & Policy Gate', text: `Lane ${btr.stage3.lane || '—'} → ${wtr.stage3.lane || '—'} · Distance rule ${wtr.stage3.distance_rule_active ? 'ON' : 'OFF'}` });
+    }
+    if (btr.stage4.vehicle !== wtr.stage4.vehicle || btr.stage4.extra_days !== wtr.stage4.extra_days || btr.stage4.status !== wtr.stage4.status) {
+      impacts.push({ stage: 4, title: 'Vehicle & Routing', text: `${btr.stage4.vehicle || '—'} → ${wtr.stage4.vehicle || wtr.stage4.rejection_reason} (+${wtr.stage4.extra_days} extra days)` });
+    }
+    if (btr.stage5.total !== wtr.stage5.total || btr.stage5.surcharge !== wtr.stage5.surcharge) {
+      impacts.push({ stage: 5, title: 'Pricing & Fuel', text: `${wtr.stage5.fuel_type || 'fuel'} @ ${fmtVND(wtr.stage5.fuel_price)} (${wtr.stage5.applied_pct}%) → Total ${fmtVND(wtr.stage5.total)}` });
+    }
+    if (btr.stage6.status !== wtr.stage6.status || btr.stage6.pickup_date !== wtr.stage6.pickup_date || btr.stage6.promised_date !== wtr.stage6.promised_date) {
+      impacts.push({ stage: 6, title: 'Hub Dispatch', text: wtr.stage6.status === 'failed' ? `Rejected (${wtr.stage6.rejection_reason}) at ${wtr.stage6.order_hub}` : `${wtr.stage6.final_hub}: ${wtr.stage6.pickup_date} → ${wtr.stage6.promised_date}` });
+    }
+
+    impactCard.innerHTML = `
+      <div class="insp-title" style="margin-bottom:8px;">Affected Pipeline Stages (${impacts.length})</div>
+      ${impacts.length === 0
+        ? '<div class="empty-hint">Active overrides did not alter any stage output for this specific order.</div>'
+        : `<div class="check-list">
+            ${impacts.map((im) => `
+              <div class="check-row passed" style="border-left-color: var(--amber);">
+                <span class="check-icon accent-amber">S${im.stage}</span>
+                <div class="check-body">
+                  <div class="check-code">${esc(im.title)}</div>
+                  <div class="check-detail">${esc(im.text)}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>`}
+    `;
+  }
+
+  // --- Page 3: Vietnam Road Network SVG Visualizer ---
+  function renderRoadMap() {
+    if (!state.graph) return;
+    const svg = $('roadMapSvg');
+    const hdr = $('mapHeader');
+    const g = state.graph;
+
+    const s4 = state.currentResult?.trace?.stage4;
+    const isDijkstra = s4 && s4.mode === 'dijkstra';
+    const isNoRoute = isDijkstra && s4.status === 'failed';
+
+    if (isDijkstra && s4.status === 'passed') {
+      hdr.innerHTML = `<strong class="accent-cyan">${esc(s4.from_depot)} → ${esc(s4.to_depot)}</strong> · ${fmtNum(s4.distance_km)} km (${(s4.path_hops || []).length} hop${(s4.path_hops || []).length === 1 ? '' : 's'}, ${esc(s4.vehicle)})`;
+    } else if (isNoRoute) {
+      hdr.innerHTML = `<strong class="accent-rose">${esc(s4.from_depot)} ✕ ${esc(s4.to_depot)}</strong> · NO_ROUTE (disconnected hub)`;
+    } else {
+      hdr.innerHTML = `Effective ${esc(g.effective_from)} · Motorbike ≤ ${g.motorbike_max_km} km · +1 day / ${g.extra_day_km} km`;
+    }
+
+    const nodeByNorm = {};
+    g.nodes.forEach((n) => { nodeByNorm[normKey(n.name)] = n; nodeByNorm[n.id] = n; });
+
+    const activeEdgeKeys = new Set();
+    const activeNodeKeys = new Set();
+    if (isDijkstra && s4.path_hops) {
+      s4.path_hops.forEach((h) => {
+        const a = normKey(h.from), b = normKey(h.to);
+        activeEdgeKeys.add(a < b ? `${a}|${b}` : `${b}|${a}`);
+        activeNodeKeys.add(a); activeNodeKeys.add(b);
+      });
+    }
+    if (isDijkstra && s4.from_depot) activeNodeKeys.add(normKey(s4.from_depot));
+    if (isDijkstra && s4.to_depot) activeNodeKeys.add(normKey(s4.to_depot));
+
+    let beatenDirectKey = '';
+    if (isDijkstra && s4.indirect_beat) {
+      const a = normKey(s4.from_depot), b = normKey(s4.to_depot);
+      beatenDirectKey = a < b ? `${a}|${b}` : `${b}|${a}`;
+    }
+
+    const light = isLightTheme();
+    const mc = light ? {
+      bandNorth: 'rgba(37,99,235,0.05)', bandCentral: 'rgba(217,119,6,0.045)', bandSouth: 'rgba(5,150,105,0.05)',
+      divider: '#cbd5e1', regionText: '#64748b', coastFill: 'rgba(203,213,225,0.36)', coastStroke: '#cbd5e1',
+      edgeIdle: '#94a3b8', edgeActive: '#0891b2', edgeGlow: 'rgba(8,145,178,0.22)', edgeBeaten: '#e11d48',
+      pillBgActive: '#ecfeff', pillBgBeaten: '#fff1f2', pillBgIdle: '#ffffff',
+      pillStrokeActive: '#0891b2', pillStrokeBeaten: '#e11d48', pillStrokeIdle: '#cbd5e1',
+      pillTextActive: '#0e7490', pillTextBeaten: '#be123c', pillTextIdle: '#475569',
+      nodeFillConn: '#ffffff', nodeFillIso: '#fff1f2', nodeStrokeConn: '#64748b', nodeStrokeIso: '#e11d48',
+      nodeOriginStroke: '#047857', nodeDestStroke: '#0e7490', nodeHopStroke: '#b45309',
+      labelActive: '#0f172a', labelIdle: '#334155', mergerText: '#b45309',
+    } : {
+      bandNorth: 'rgba(59,130,246,0.035)', bandCentral: 'rgba(245,158,11,0.025)', bandSouth: 'rgba(16,185,129,0.035)',
+      divider: '#1e293b', regionText: '#475569', coastFill: 'rgba(30,41,59,0.28)', coastStroke: '#1e2a44',
+      edgeIdle: '#334155', edgeActive: '#22d3ee', edgeGlow: 'rgba(6,182,212,0.35)', edgeBeaten: '#f43f5e',
+      pillBgActive: '#083344', pillBgBeaten: '#4c0519', pillBgIdle: '#0f172a',
+      pillStrokeActive: '#22d3ee', pillStrokeBeaten: '#f43f5e', pillStrokeIdle: '#334155',
+      pillTextActive: '#67e8f9', pillTextBeaten: '#fda4af', pillTextIdle: '#94a3b8',
+      nodeFillConn: '#1e293b', nodeFillIso: '#111827', nodeStrokeConn: '#64748b', nodeStrokeIso: '#f43f5e',
+      nodeOriginStroke: '#a7f3d0', nodeDestStroke: '#cffafe', nodeHopStroke: '#fef3c7',
+      labelActive: '#f8fafc', labelIdle: '#cbd5e1', mergerText: '#f59e0b',
+    };
+
+    const parts = [`
+      <defs>
+        <filter id="glowCyan" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="3.5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <rect x="0" y="0" width="460" height="190" fill="${mc.bandNorth}"/>
+      <rect x="0" y="190" width="460" height="225" fill="${mc.bandCentral}"/>
+      <rect x="0" y="415" width="460" height="235" fill="${mc.bandSouth}"/>
+      <line x1="16" y1="190" x2="444" y2="190" stroke="${mc.divider}" stroke-dasharray="4 5"/>
+      <line x1="16" y1="415" x2="444" y2="415" stroke="${mc.divider}" stroke-dasharray="4 5"/>
+      <text x="18" y="24" fill="${mc.regionText}" font-size="10" font-weight="700" font-family="JetBrains Mono">NORTH · ĐỒNG BẰNG SÔNG HỒNG</text>
+      <text x="18" y="210" fill="${mc.regionText}" font-size="10" font-weight="700" font-family="JetBrains Mono">CENTRAL · NAM TRUNG BỘ</text>
+      <text x="18" y="435" fill="${mc.regionText}" font-size="10" font-weight="700" font-family="JetBrains Mono">SOUTH · ĐÔNG NAM BỘ &amp; MEKONG</text>
+      <path d="M 145 48 C 210 34, 325 50, 385 110 C 370 150, 315 170, 292 215 C 282 245, 345 275, 372 335 C 398 395, 412 465, 382 548 C 340 605, 250 632, 185 620 C 145 612, 152 572, 185 538 C 212 510, 222 448, 250 385 C 278 320, 250 250, 220 200 C 185 152, 128 112, 145 48 Z"
+        fill="${mc.coastFill}" stroke="${mc.coastStroke}" stroke-width="1.2"/>
+    `];
+
+    g.edges.forEach((e) => {
+      const a = nodeByNorm[normKey(e.from)], b = nodeByNorm[normKey(e.to)];
+      if (!a || !b) return;
+      const key = normKey(e.from) < normKey(e.to) ? `${normKey(e.from)}|${normKey(e.to)}` : `${normKey(e.to)}|${normKey(e.from)}`;
+      const isActive = activeEdgeKeys.has(key);
+      const isBeaten = key === beatenDirectKey;
+
+      let pathD = `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
+      let labelX = (a.x + b.x) / 2, labelY = (a.y + b.y) / 2;
+      if (e.km > 1000) {
+        const cx = 128, cy = (a.y + b.y) / 2;
+        pathD = `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+        labelX = 152; labelY = cy;
+      }
+
+      if (isActive) {
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeGlow}" stroke-width="8" stroke-linecap="round"/>`);
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeActive}" stroke-width="3" stroke-linecap="round" class="map-edge-active" ${light ? '' : 'filter="url(#glowCyan)"'}/>`);
+      } else if (isBeaten) {
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeBeaten}" stroke-width="2" stroke-dasharray="5 4" opacity="0.85"/>`);
+      } else {
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeIdle}" stroke-width="1.8" opacity="0.85"/>`);
+      }
+
+      const pillBg = isActive ? mc.pillBgActive : isBeaten ? mc.pillBgBeaten : mc.pillBgIdle;
+      const pillStroke = isActive ? mc.pillStrokeActive : isBeaten ? mc.pillStrokeBeaten : mc.pillStrokeIdle;
+      const pillText = isActive ? mc.pillTextActive : isBeaten ? mc.pillTextBeaten : mc.pillTextIdle;
+      const txt = isBeaten ? `${e.km}km (direct)` : `${e.km}km`;
+      const w = txt.length * 6.2 + 12;
+
+      parts.push(`
+        <g transform="translate(${labelX}, ${labelY})">
+          <rect x="${-w / 2}" y="-9" width="${w}" height="18" rx="9" fill="${pillBg}" stroke="${pillStroke}" stroke-width="1"/>
+          <text x="0" y="3.5" text-anchor="middle" fill="${pillText}" font-size="9.5" font-weight="600" font-family="JetBrains Mono">${txt}</text>
+        </g>
+      `);
+    });
+
+    if (isNoRoute) {
+      const a = nodeByNorm[normKey(s4.from_depot)], b = nodeByNorm[normKey(s4.to_depot)];
+      if (a && b) {
+        parts.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${mc.edgeBeaten}" stroke-width="2" stroke-dasharray="4 5"/>`);
+        parts.push(`
+          <g transform="translate(${(a.x + b.x) / 2}, ${(a.y + b.y) / 2})">
+            <rect x="-38" y="-10" width="76" height="20" rx="10" fill="${mc.pillBgBeaten}" stroke="${mc.edgeBeaten}"/>
+            <text x="0" y="4" text-anchor="middle" fill="${mc.pillTextBeaten}" font-size="10" font-weight="700" font-family="JetBrains Mono">NO ROUTE</text>
+          </g>
+        `);
+      }
+    }
+
+    g.nodes.forEach((n) => {
+      const nk = normKey(n.name);
+      const isOrigin = isDijkstra && s4.from_depot && normKey(s4.from_depot) === nk;
+      const isDest = isDijkstra && s4.to_depot && normKey(s4.to_depot) === nk;
+      const isOnPath = activeNodeKeys.has(nk);
+
+      let fill = n.connected ? mc.nodeFillConn : mc.nodeFillIso;
+      let stroke = n.connected ? mc.nodeStrokeConn : mc.nodeStrokeIso;
+      let r = 8;
+      if (isOrigin) { fill = '#10b981'; stroke = mc.nodeOriginStroke; r = 10; }
+      else if (isDest) { fill = isNoRoute ? mc.edgeBeaten : '#06b6d4'; stroke = mc.nodeDestStroke; r = 10; }
+      else if (isOnPath) { fill = '#f59e0b'; stroke = mc.nodeHopStroke; r = 9; }
+
+      let lx = n.x, ly = n.y - 14, anchor = 'middle';
+      if (nk === 'đồng nai') { lx = n.x + 14; ly = n.y + 4; anchor = 'start'; }
+      else if (nk === 'bình dương') { lx = n.x - 14; ly = n.y + 3; anchor = 'end'; }
+      else if (nk === 'hồ chí minh' || nk === 'an giang') { ly = n.y + 22; }
+      else if (nk === 'hà nội') { lx = n.x - 13; ly = n.y + 4; anchor = 'end'; }
+      else if (nk === 'hải phòng') { lx = n.x + 13; ly = n.y + 4; anchor = 'start'; }
+
+      parts.push(`
+        <g class="map-node" data-node-id="${esc(n.id)}" style="cursor:pointer;">
+          ${(isOrigin || isDest || isOnPath) ? `<circle cx="${n.x}" cy="${n.y}" r="${r + 6}" fill="${fill}" opacity="0.22"/>` : ''}
+          <circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${n.connected ? 2.2 : 1.8}" ${!n.connected ? 'stroke-dasharray="3 2"' : ''}/>
+          <text x="${lx}" y="${ly}" text-anchor="${anchor}" fill="${isOnPath ? mc.labelActive : mc.labelIdle}" font-size="11" font-weight="${isOnPath ? '700' : '500'}" font-family="Inter, sans-serif">${esc(n.name)}</text>
+          ${n.merged_into ? `<text x="${lx}" y="${ly + 11}" text-anchor="${anchor}" fill="${mc.mergerText}" font-size="8.5" font-family="JetBrains Mono">→ ${esc(n.merged_into)}</text>` : ''}
+        </g>
+      `);
+    });
+
+    svg.innerHTML = parts.join('');
+
+    const tooltip = $('mapTooltip');
+    svg.querySelectorAll('.map-node').forEach((el) => {
+      el.addEventListener('mouseenter', (evt) => {
+        const node = g.nodes.find((x) => x.id === el.dataset.nodeId);
+        if (!node) return;
+        tooltip.innerHTML = `
+          <div style="font-weight:700; margin-bottom:3px;">${esc(node.name)}</div>
+          <div class="muted" style="font-size:11px;">Region: ${esc(node.region)}</div>
+          <div class="mono" style="font-size:11px; margin-top:4px;">
+            Pre-Merger: ${node.pre_merger_kg} kg<br/>
+            Post-Merger: ${node.post_merger_kg ? `${node.post_merger_kg} kg` : (node.merged_into ? `Merged → ${esc(node.merged_into)}` : '0 kg')}
+          </div>
+          ${!node.connected ? `<div class="accent-rose" style="font-size:11px; margin-top:4px;">⚠ Not in roads.json</div>` : ''}
+        `;
+        tooltip.classList.remove('hidden');
+        positionTooltip(evt);
+      });
+      el.addEventListener('mousemove', positionTooltip);
+      el.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+    });
+
+    function positionTooltip(evt) {
+      const wrap = svg.parentElement.getBoundingClientRect();
+      let left = evt.clientX - wrap.left + 12;
+      let top = evt.clientY - wrap.top + 12;
+      if (left + 215 > wrap.width) left = Math.max(8, wrap.width - 220);
+      if (top + 115 > wrap.height) top = Math.max(8, wrap.height - 120);
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    }
+  }
+
+  // --- Page 3 Right: Hub Capacity Monitor ---
+  function renderHubMonitor() {
+    const el = $('hubMonitorContent');
+    const snaps = state.engineState.hub_snapshots || [];
+
+    let html = '';
+    if (snaps.length === 0) {
+      html += `<div class="empty-hint">No hub capacity consumed yet. Click <strong>Saturate HCM (0011..13)</strong> or <strong>Merger Hub Shift (0016..17)</strong> above to see live capacity rollover.</div>`;
+    } else {
+      snaps.forEach((s) => {
+        const pct = Math.min(100, Math.round(s.util_pct));
+        const fillCls = pct >= 95 ? 'full' : pct >= 70 ? 'warn' : '';
+        html += `
+          <div class="hub-bar-card">
+            <div class="hub-bar-head">
+              <div><strong>${esc(s.hub)}</strong> <span class="mono muted">· ${esc(s.date)}</span></div>
+              <span class="mono ${pct >= 95 ? 'accent-rose' : 'accent-emerald'}">${fmtKg(s.used_g)} / ${fmtKg(s.daily_cap_g)} (${pct}%)</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill ${fillCls}" style="width:${pct}%"></div></div>
+            <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted);">
+              <span>Remaining: <strong class="mono">${fmtKg(s.remaining_g)}</strong></span>
+              ${s.first_available_date ? `<span class="accent-cyan mono">frontier → ${esc(s.first_available_date)}</span>` : ''}
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    if (state.metadata?.capacity_boards?.length >= 2) {
+      const pre = state.metadata.capacity_boards[0];
+      const post = state.metadata.capacity_boards[1];
+      const hubs = Array.from(new Set([...Object.keys(pre.hubs_kg), ...Object.keys(post.hubs_kg)])).sort();
+      html += `
+        <details class="json-drawer" style="margin-top:6px;">
+          <summary><span>Reference Capacity Boards (Pre vs. Post Merger)</span><span class="muted">${hubs.length} hubs</span></summary>
+          <div style="padding:10px 12px;">
+            <table class="ref-cap-table">
+              <thead><tr><th>Hub</th><th>Pre (${esc(pre.effective_from)})</th><th>Post (${esc(post.effective_from)})</th></tr></thead>
+              <tbody>
+                ${hubs.map((h) => {
+                  const v1 = pre.hubs_kg[h], v2 = post.hubs_kg[h];
+                  return `<tr><td>${esc(h)}</td><td class="mono">${v1 ? `${v1} kg` : '—'}</td><td class="mono ${v1 !== v2 ? 'accent-amber' : ''}">${v2 ? `${v2} kg` : 'Merged'}</td></tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      `;
+    }
+
+    el.innerHTML = html;
+  }
+
+  // --- Page 4: Live Go Hot-Path Benchmark ---
+  async function runLiveBenchmark() {
+    const btn = $('btnRunBenchmark');
+    const out = $('liveBenchResult');
+    const count = Number($('selBenchCount').value) || 50000;
+
+    btn.disabled = true;
+    const origHtml = btn.innerHTML;
+    btn.textContent = `Running ${fmtNum(count)} orders…`;
+
+    try {
+      const res = await apiFetch('/api/benchmark', {
+        method: 'POST',
+        body: JSON.stringify({ count }),
+      });
+
+      out.classList.remove('hidden');
+      out.innerHTML = `
+        <div class="kv-item">
+          <div class="kv-k">Engine Wall Time</div>
+          <div class="kv-v accent-emerald">${res.elapsed_ms.toFixed(1)} ms</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-k">Live Throughput</div>
+          <div class="kv-v accent-cyan">${fmtNum(Math.round(res.orders_per_sec))} ops/s</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-k">Avg Latency</div>
+          <div class="kv-v accent-amber">${res.us_per_order.toFixed(2)} µs/order</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-k">Outcomes (${fmtNum(res.count)})</div>
+          <div class="kv-v">${fmtNum(res.quoted)} Q · ${fmtNum(res.rejected)} R · ${fmtNum(res.duplicates)} D</div>
+        </div>
+      `;
+    } catch (err) {
+      out.classList.remove('hidden');
+      out.innerHTML = `<div class="accent-rose">Benchmark failed: ${esc(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

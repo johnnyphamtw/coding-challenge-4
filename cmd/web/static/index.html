@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Delivery/works — Merger Day Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mdw-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Minimal Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+          <path d="M2 17l10 5 10-5"/>
+          <path d="M2 12l10 5 10-5"/>
+        </svg>
+      </div>
+      <div class="brand-title">Mini Delivery/works</div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Primary sections">
+      <button class="nav-tab active" data-page="pipeline" role="tab" aria-selected="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        Pipeline
+      </button>
+      <button class="nav-tab" data-page="whatif" role="tab" aria-selected="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+        What-If Lab
+        <span id="navOverrideDot" class="nav-dot hidden" title="Active rule overrides"></span>
+      </button>
+      <button class="nav-tab" data-page="network" role="tab" aria-selected="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+        Road &amp; Hubs
+      </button>
+      <button class="nav-tab" data-page="scale" role="tab" aria-selected="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        Scale &amp; 1M
+      </button>
+    </nav>
+
+    <div class="topbar-right">
+      <button id="btnResetState" class="btn btn-ghost btn-sm" title="Reset deduplication cache and hub capacity state">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+        Reset
+      </button>
+      <button id="btnThemeToggle" class="btn btn-ghost btn-sm btn-theme-toggle" type="button" aria-label="Toggle light and dark theme" title="Switch to Light Mode">
+        <svg id="iconSun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/>
+          <path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+        </svg>
+        <svg id="iconMoon" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+        </svg>
+        <span id="themeToggleLabel">Light</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <!-- ================================================================ -->
+    <!-- PAGE 1: PIPELINE WALKTHROUGH                                     -->
+    <!-- ================================================================ -->
+    <section id="pagePipeline" class="page-view">
+      <!-- Clean Single-Row Scenario Toolbar -->
+      <div class="scenario-toolbar">
+        <div class="scenario-toolbar-left">
+          <select id="presetSelect" class="select-input scenario-select" aria-label="Select worked example"></select>
+          <div id="spotlightChips" class="spotlight-chips"></div>
+        </div>
+        <button id="btnOpenDrawer" class="btn btn-primary btn-sm" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Custom Order
+        </button>
+      </div>
+
+      <!-- Compact Context Strip + Multi-Order Sequence Stepper -->
+      <div id="presetInfoBar" class="context-strip hidden">
+        <div class="context-strip-left">
+          <span id="presetCatBadge" class="badge"></span>
+          <span id="presetDesc" class="preset-desc"></span>
+        </div>
+        <div class="context-strip-right">
+          <span id="presetVerifyBadge" class="verify-badge hidden"></span>
+          <span id="latencyBadge" class="latency-pill mono">— µs</span>
+        </div>
+      </div>
+      <div id="sequenceStepper" class="sequence-stepper hidden"></div>
+
+      <!-- Focused 2-Column Split: 6-Stage Pipeline + Stage Inspector -->
+      <div class="split-2col split-pipeline">
+        <div class="col-stack">
+          <div id="outcomeCard" class="outcome-card">
+            <div class="outcome-empty">Loading worked examples…</div>
+          </div>
+
+          <div class="section-row">
+            <span class="section-eyebrow">6-STAGE EXECUTION PIPELINE</span>
+            <span class="muted" style="font-size:11.5px;">Click any stage to inspect</span>
+          </div>
+
+          <div id="pipelineGraph" class="pipeline-graph"></div>
+        </div>
+
+        <div class="col-stack">
+          <div class="panel inspector-panel">
+            <div id="inspectorContent" class="inspector-content">
+              <div class="empty-hint">Select a stage on the left to inspect its formulas and telemetry.</div>
+            </div>
+          </div>
+
+          <details class="json-drawer">
+            <summary>
+              <span>Raw Engine JSON Output</span>
+              <button type="button" id="btnCopyJson" class="btn btn-ghost btn-xs">Copy JSON</button>
+            </summary>
+            <pre id="rawJsonOutput" class="json-code">{}</pre>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PAGE 2: WHAT-IF RULE CHANGE LAB                                  -->
+    <!-- ================================================================ -->
+    <section id="pageWhatIf" class="page-view hidden">
+      <div class="page-header-row">
+        <div>
+          <h1 class="page-title">What-If Rule Change Lab</h1>
+          <p class="page-sub">Modify business rules live in a dry-run sandbox and compare against the baseline quote without mutating state.</p>
+        </div>
+        <div class="page-header-actions">
+          <select id="whatIfPresetSelect" class="select-input scenario-select" aria-label="Order to test"></select>
+          <button type="button" id="btnResetOverrides" class="btn btn-ghost btn-sm">Clear All Rules</button>
+        </div>
+      </div>
+
+      <div class="split-2col split-whatif">
+        <!-- Left: Rule Sliders & Toggles -->
+        <div class="col-stack">
+          <div class="sandbox-card">
+            <div class="sandbox-card-head">
+              <label class="toggle-label">
+                <input type="checkbox" id="chkDateOverride" />
+                <span>Temporal Date Shift</span>
+              </label>
+              <span id="lblDateOverride" class="mono muted">Off</span>
+            </div>
+            <div class="sandbox-card-body">
+              <div class="era-quickbar">
+                <button type="button" class="era-chip sandbox-date-btn" data-ov-date="2025-06-20">06-20 No Board</button>
+                <button type="button" class="era-chip sandbox-date-btn" data-ov-date="2025-06-30">06-30 Pre</button>
+                <button type="button" class="era-chip sandbox-date-btn" data-ov-date="2025-07-01">07-01 Merger</button>
+                <button type="button" class="era-chip sandbox-date-btn" data-ov-date="2025-09-08">09-08 Sept</button>
+              </div>
+              <input id="inpOvDate" type="date" class="text-input mono" value="2025-07-01" />
+            </div>
+          </div>
+
+          <div class="sandbox-card">
+            <div class="sandbox-card-head">
+              <label class="toggle-label">
+                <input type="checkbox" id="chkDieselOverride" />
+                <span>Diesel Price (Truck)</span>
+              </label>
+              <span id="lblDieselVal" class="mono accent-amber">22,000 VND</span>
+            </div>
+            <div class="sandbox-card-body">
+              <input id="rngDiesel" type="range" min="15000" max="28000" step="250" value="22000" class="slider" />
+              <div class="slider-meta">
+                <span>Ref: 18,000</span>
+                <span id="lblDieselSteps" class="mono">+4 steps (12%)</span>
+                <span>28,000</span>
+              </div>
+            </div>
+
+            <div class="sandbox-divider"></div>
+
+            <div class="sandbox-card-head">
+              <label class="toggle-label">
+                <input type="checkbox" id="chkPetrolOverride" />
+                <span>Petrol Price (Motorbike)</span>
+              </label>
+              <span id="lblPetrolVal" class="mono accent-amber">23,000 VND</span>
+            </div>
+            <div class="sandbox-card-body">
+              <input id="rngPetrol" type="range" min="17000" max="30000" step="250" value="23000" class="slider" />
+              <div class="slider-meta">
+                <span>Ref: 20,000</span>
+                <span id="lblPetrolSteps" class="mono">+3 steps (9%)</span>
+                <span>30,000</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sandbox-card">
+            <div class="sandbox-card-head">
+              <label class="toggle-label">
+                <input type="checkbox" id="chkBikeMaxOverride" />
+                <span>Motorbike Max Distance</span>
+              </label>
+              <span id="lblBikeMaxVal" class="mono accent-cyan">50 km</span>
+            </div>
+            <div class="sandbox-card-body">
+              <input id="rngBikeMax" type="range" min="10" max="200" step="5" value="50" class="slider" />
+              <div class="slider-meta">
+                <span>10 km</span>
+                <span>Default: 50 km</span>
+                <span>200 km</span>
+              </div>
+            </div>
+
+            <div class="sandbox-divider"></div>
+
+            <div class="sandbox-card-head">
+              <label class="toggle-label">
+                <input type="checkbox" id="chkExtraDayOverride" />
+                <span>Extra Transit Day Step</span>
+              </label>
+              <span id="lblExtraDayVal" class="mono accent-cyan">500 km</span>
+            </div>
+            <div class="sandbox-card-body">
+              <input id="rngExtraDay" type="range" min="100" max="1000" step="50" value="500" class="slider" />
+              <div class="slider-meta">
+                <span>100 km</span>
+                <span>Default: 500 km</span>
+                <span>1,000 km</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sandbox-card">
+            <div class="sandbox-card-head">
+              <label class="toggle-label">
+                <input type="checkbox" id="chkCapOverride" />
+                <span>Override Hub Daily Cap</span>
+              </label>
+              <span id="lblCapVal" class="mono accent-emerald">50 kg</span>
+            </div>
+            <div class="sandbox-card-body">
+              <input id="rngCap" type="range" min="5" max="250" step="5" value="50" class="slider" />
+              <div class="slider-meta">
+                <span>5 kg</span>
+                <span>Triggers rollover / TOO_HEAVY</span>
+                <span>250 kg</span>
+              </div>
+            </div>
+
+            <div class="sandbox-divider"></div>
+
+            <div class="field">
+              <label for="selBlockedHub">Simulate Hub Outage (0 kg cap)</label>
+              <select id="selBlockedHub" class="select-input">
+                <option value="">None (All Hubs Operational)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Side-by-Side Baseline vs What-If Comparison -->
+        <div class="col-stack">
+          <div id="whatIfCompareCard" class="panel compare-panel">
+            <!-- Rendered by app.js -->
+          </div>
+          <div id="whatIfStageImpact" class="panel inspector-panel">
+            <!-- Rendered by app.js -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PAGE 3: ROAD NETWORK & HUB CAPACITY                              -->
+    <!-- ================================================================ -->
+    <section id="pageNetwork" class="page-view hidden">
+      <div class="page-header-row">
+        <div>
+          <h1 class="page-title">Road Network &amp; Live Hub Capacity</h1>
+          <p class="page-sub">Dijkstra shortest-path routing across Vietnam depots and stateful daily hub capacity allocation.</p>
+        </div>
+      </div>
+
+      <div class="split-2col split-network">
+        <!-- Left: Large Vietnam Road Network SVG -->
+        <div class="panel map-panel">
+          <div class="panel-card-head">
+            <div>
+              <div class="insp-title">Vietnam Road Graph (Dijkstra)</div>
+              <div id="mapHeader" class="insp-sub"></div>
+            </div>
+          </div>
+
+          <div class="quick-demo-strip">
+            <button type="button" class="preset-chip" data-map-preset="order-0018">35km Bike</button>
+            <button type="button" class="preset-chip" data-map-preset="order-0019">70km Truck</button>
+            <button type="button" class="preset-chip" data-map-preset="order-0020">110km Indirect Beat</button>
+            <button type="button" class="preset-chip" data-map-preset="order-0021">1,630km HN→HCM</button>
+            <button type="button" class="preset-chip" data-map-preset="order-0022">NO_ROUTE Island</button>
+          </div>
+
+          <div class="map-canvas-wrap">
+            <svg id="roadMapSvg" viewBox="0 0 460 650" class="road-map-svg" role="img" aria-label="Vietnam Road Network Graph"></svg>
+            <div id="mapTooltip" class="map-tooltip hidden"></div>
+          </div>
+
+          <div class="map-legend">
+            <span class="legend-item"><span class="legend-swatch swatch-active"></span>Shortest Path</span>
+            <span class="legend-item"><span class="legend-swatch swatch-beaten"></span>Direct Road (Beaten)</span>
+            <span class="legend-item"><span class="legend-swatch swatch-road"></span>Road Segment</span>
+            <span class="legend-item"><span class="legend-swatch swatch-isolated"></span>Disconnected (NO_ROUTE)</span>
+          </div>
+        </div>
+
+        <!-- Right: Live Hub Capacity Monitor -->
+        <div class="panel map-panel">
+          <div class="panel-card-head">
+            <div>
+              <div class="insp-title">Live Hub Capacity State</div>
+              <div class="insp-sub">Active reservations &amp; O(1) <code>firstAvailable</code> frontiers</div>
+            </div>
+            <div class="hub-state-pills">
+              <span class="badge">Cache: <strong id="cacheCount">0</strong></span>
+              <span class="badge badge-emerald">Hub-Days: <strong id="hubDaysCount">0</strong></span>
+            </div>
+          </div>
+
+          <div class="quick-demo-strip">
+            <button type="button" class="preset-chip" data-hub-preset="order-0011 to 0013">Saturate HCM (0011..13)</button>
+            <button type="button" class="preset-chip" data-hub-preset="order-0016 and 0017">Merger Hub Shift (0016..17)</button>
+            <button type="button" class="preset-chip" data-hub-preset="duplicate-demo">Duplicate Cache Hit</button>
+          </div>
+
+          <div id="hubMonitorContent" class="hub-monitor"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PAGE 4: SCALE & 1,000,000 ORDERS BENCHMARK                       -->
+    <!-- ================================================================ -->
+    <section id="pageScale" class="page-view hidden">
+      <div class="page-header-row">
+        <div>
+          <h1 class="page-title">Scale &amp; 1,000,000-Order Benchmark (AC-09)</h1>
+          <p class="page-sub">Measured CLI throughput on consumer hardware (Apple M5 Pro) plus a live hot-path Go benchmark runner.</p>
+        </div>
+        <span class="verify-badge">Target &lt; 60s · 10.9× Safety Margin</span>
+      </div>
+
+      <!-- 4 Hero KPI Cards -->
+      <div class="kpi-grid-4">
+        <div class="kpi-card">
+          <div class="kpi-val accent-emerald">5.50s</div>
+          <div class="kpi-lbl">1,000,000 Orders Total</div>
+          <div class="kpi-sub">AC-09 target: &lt; 60.0s</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val accent-cyan">181,676</div>
+          <div class="kpi-lbl">Orders / Second</div>
+          <div class="kpi-sub">Sustained JSONL stream</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val accent-amber">1.98 µs</div>
+          <div class="kpi-lbl">End-to-End Latency</div>
+          <div class="kpi-sub">938 B · 19 allocs/op</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val accent-violet">165 ns</div>
+          <div class="kpi-lbl">Vietnamese Normalizer</div>
+          <div class="kpi-sub">NFC + prefix stripper</div>
+        </div>
+      </div>
+
+      <!-- Live Stress-Test Runner -->
+      <div class="panel live-bench-panel">
+        <div class="live-bench-top">
+          <div>
+            <div class="insp-title">Live Go Hot-Path Benchmark</div>
+            <div class="insp-sub">Runs synthetic orders through a fresh isolated <code>engine.ProcessOrder</code> (exact CLI hot path, zero UI tracing overhead).</div>
+          </div>
+          <div class="live-bench-controls">
+            <select id="selBenchCount" class="select-input bench-select" aria-label="Benchmark order count">
+              <option value="10000">10,000 orders</option>
+              <option value="50000" selected>50,000 orders</option>
+              <option value="100000">100,000 orders</option>
+            </select>
+            <button type="button" id="btnRunBenchmark" class="btn btn-primary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Run Live Benchmark
+            </button>
+          </div>
+        </div>
+        <div id="liveBenchResult" class="live-bench-result hidden"></div>
+      </div>
+
+      <!-- 2-Column Case Study & Micro-Benchmarks -->
+      <div class="split-2col split-equal">
+        <div class="panel map-panel">
+          <div class="insp-title" style="margin-bottom:4px;">O(N²) → O(N) Dispatch Frontier Optimization</div>
+          <div class="insp-sub" style="margin-bottom:14px;">Measured impact on 100,000 orders hitting capacity-saturated hubs</div>
+
+          <div class="speedup-bars">
+            <div class="speedup-row">
+              <div class="speedup-meta">
+                <span>Before · Naive Day-by-Day Scan (O(N·K))</span>
+                <span class="mono accent-rose">7.01s (~14k ops/s)</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill full" style="width:100%"></div></div>
+            </div>
+            <div class="speedup-row">
+              <div class="speedup-meta">
+                <span>After · <code>firstAvailable</code> Frontier (O(N))</span>
+                <span class="mono accent-emerald">0.55s (~182k ops/s · 12.7× faster)</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:8%"></div></div>
+            </div>
+          </div>
+
+          <ul class="arch-list">
+            <li><strong>O(1) Fast-Forward:</strong> Jump directly past thousands of contiguous full days via <code>firstAvailable[normHub]</code>.</li>
+            <li><strong>Partial-Slot Backfilling:</strong> Days with partial remaining capacity remain open for smaller parcels.</li>
+            <li><strong>Merger-Aware Re-Resolution:</strong> If fast-forwarding crosses <code>2025-07-01</code>, the hub dynamically re-resolves to the merged province.</li>
+          </ul>
+        </div>
+
+        <div class="panel map-panel">
+          <div class="insp-title" style="margin-bottom:4px;">Go Micro-Benchmarks (<code>go test -bench=.</code>)</div>
+          <div class="insp-sub" style="margin-bottom:12px;">Zero external runtime dependencies · Single static Go binary</div>
+
+          <table class="hop-table" style="margin-bottom:16px;">
+            <thead>
+              <tr><th>Benchmark</th><th>Time / Op</th><th>Memory</th><th>Allocs</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono">ProcessOrder_Quoted</td><td class="mono accent-emerald">1,985 ns</td><td class="mono">938 B</td><td class="mono">19</td></tr>
+              <tr><td class="mono">ProcessOrder_Unique</td><td class="mono accent-emerald">1,996 ns</td><td class="mono">938 B</td><td class="mono">19</td></tr>
+              <tr><td class="mono">ProcessOrder_Duplicate</td><td class="mono accent-violet">2,238 ns</td><td class="mono">1,058 B</td><td class="mono">26</td></tr>
+              <tr><td class="mono">Normalize_Prefix</td><td class="mono accent-cyan">165 ns</td><td class="mono">80 B</td><td class="mono">4</td></tr>
+            </tbody>
+          </table>
+
+          <div class="pillar-grid">
+            <div class="pillar-item">
+              <div class="pillar-title">BoardLookup[T]</div>
+              <div class="pillar-desc">Generic binary search over effective dates for fuel &amp; capacity boards.</div>
+            </div>
+            <div class="pillar-item">
+              <div class="pillar-title">Symmetric Dijkstra Cache</div>
+              <div class="pillar-desc">Min-heap routing memoized by sorted <code>depotA|depotB</code> pair.</div>
+            </div>
+            <div class="pillar-item">
+              <div class="pillar-title">Zero-Overhead CLI</div>
+              <div class="pillar-desc">UI uses a separate traced wrapper; CLI hot path stays untouched.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slide-Over Custom Order Drawer -->
+  <div id="orderDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Custom Order Builder">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <div class="insp-title">Custom Order Builder</div>
+          <div class="insp-sub">Construct any pre-merger, post-merger, or edge-case order</div>
+        </div>
+        <button type="button" id="btnCloseDrawer" class="btn-icon" aria-label="Close drawer">✕</button>
+      </div>
+
+      <form id="orderForm" class="drawer-body order-form">
+        <div class="form-row-2">
+          <div class="field">
+            <label for="inpOrderId">Order ID</label>
+            <div class="input-group">
+              <input id="inpOrderId" type="text" class="text-input mono" value="order-0001" required />
+              <button type="button" id="btnNextId" class="btn-icon" title="Generate next unique Order ID">+1</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="inpDate">Created At</label>
+            <input id="inpDate" type="date" class="text-input mono" value="2025-06-30" required />
+          </div>
+        </div>
+
+        <div class="era-quickbar">
+          <button type="button" class="era-chip" data-set-date="2025-06-30">06-30 Pre-Merger</button>
+          <button type="button" class="era-chip" data-set-date="2025-07-01">07-01 Merger</button>
+          <button type="button" class="era-chip" data-set-date="2025-09-08">09-08 Distance</button>
+        </div>
+
+        <div class="field">
+          <label for="inpWeight">Weight (g) &amp; Optional Dimensions (cm)</label>
+          <div class="weight-dims-grid">
+            <div class="mini-field">
+              <span class="mini-label">Weight (g)</span>
+              <input id="inpWeight" type="number" class="text-input mono" value="1500" step="100" />
+            </div>
+            <div class="mini-field">
+              <span class="mini-label">L (cm)</span>
+              <input id="inpL" type="number" class="text-input mono" placeholder="—" />
+            </div>
+            <div class="mini-field">
+              <span class="mini-label">W (cm)</span>
+              <input id="inpW" type="number" class="text-input mono" placeholder="—" />
+            </div>
+            <div class="mini-field">
+              <span class="mini-label">H (cm)</span>
+              <input id="inpH" type="number" class="text-input mono" placeholder="—" />
+            </div>
+          </div>
+          <div id="volPreview" class="field-hint"></div>
+        </div>
+
+        <div class="addr-block">
+          <div class="addr-header">
+            <span class="addr-title"><span class="dot dot-origin"></span> Origin (From)</span>
+            <select id="quickFromAddr" class="mini-select" title="Quick-fill valid address from mapping.csv">
+              <option value="">Quick-fill catalog…</option>
+            </select>
+          </div>
+          <div class="addr-inputs">
+            <input id="inpFromProv" type="text" class="text-input" placeholder="Province (e.g. Bình Dương)" />
+            <div class="form-row-2">
+              <input id="inpFromDist" type="text" class="text-input" placeholder="District (optional ≥ 07-01)" />
+              <input id="inpFromWard" type="text" class="text-input" placeholder="Ward" />
+            </div>
+          </div>
+        </div>
+
+        <div class="addr-block">
+          <div class="addr-header">
+            <span class="addr-title"><span class="dot dot-dest"></span> Destination (To)</span>
+            <select id="quickToAddr" class="mini-select" title="Quick-fill valid address from mapping.csv">
+              <option value="">Quick-fill catalog…</option>
+            </select>
+          </div>
+          <div class="addr-inputs">
+            <input id="inpToProv" type="text" class="text-input" placeholder="Province (e.g. Hồ Chí Minh)" />
+            <div class="form-row-2">
+              <input id="inpToDist" type="text" class="text-input" placeholder="District (optional ≥ 07-01)" />
+              <input id="inpToWard" type="text" class="text-input" placeholder="Ward" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-full">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Execute Pipeline &amp; Commit
+          </button>
+          <div class="form-actions-sub">
+            <button type="button" id="btnTestDuplicate" class="btn btn-secondary btn-sm">Re-send (Test Dedupe)</button>
+            <button type="button" id="btnResetAndRun" class="btn btn-ghost btn-sm">Reset &amp; Run Fresh</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
