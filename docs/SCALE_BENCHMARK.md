@@ -10,8 +10,8 @@
 | Metric | Result | Target (AC-09) | Margin |
 |---|---|---|---|
 | **Total Orders Processed** | **1,000,000** | 1,000,000 | 100% complete |
-| **Total Wall-Clock Time** | **5.50 seconds** | $< 60.0$ seconds | **10.9x faster than required** |
-| **Throughput** | **181,676 orders/sec** | $> 16,666$ orders/sec | **10.9x higher** |
+| **Total Wall-Clock Time** | **5.10 seconds** | $< 60.0$ seconds | **11.7x faster than required** |
+| **Throughput** | **196,215 orders/sec** | $> 16,666$ orders/sec | **11.7x higher** |
 | **Output Integrity** | Exactly 1,000,000 lines | 1,000,000 lines | Verified |
 | **Hardware** | Apple M5 Pro (ARM64) | Standard Laptop | Standard environment |
 
@@ -27,95 +27,62 @@ goarch: arm64
 pkg: mini-delivery/tests
 cpu: Apple M5 Pro
 
-BenchmarkProcessOrder_Quoted-18          577,752 ops    1,985 ns/op    938 B/op    19 allocs/op
-BenchmarkProcessOrder_UniqueOrders-18    552,564 ops    1,996 ns/op    938 B/op    19 allocs/op
-BenchmarkProcessOrder_Duplicate-18       550,000 ops    2,238 ns/op   1,058 B/op    26 allocs/op
-BenchmarkNormalize_Prefix-18           6,780,032 ops      165 ns/op     80 B/op     4 allocs/op
+BenchmarkProcessOrder_Quoted-18          636,129 ops    1,943 ns/op    938 B/op    19 allocs/op
+BenchmarkProcessOrder_UniqueOrders-18    632,650 ops    1,894 ns/op    938 B/op    19 allocs/op
+BenchmarkProcessOrder_Duplicate-18       559,838 ops    2,137 ns/op   1,058 B/op    26 allocs/op
+BenchmarkNormalize_Prefix-18           7,223,160 ops      165 ns/op     80 B/op     4 allocs/op
 ```
 
-### Key Takeaways:
-1. **Single-Order Latency**: A complete end-to-end order (validation $\rightarrow$ address mapping $\rightarrow$ lane classification $\rightarrow$ Dijkstra shortest path $\rightarrow$ fee calculation $\rightarrow$ hub dispatch $\rightarrow$ JSON serialization) executes in **$1.98\,\mu\text{s}$**.
-2. **Minimal Memory Allocations**: Only 938 bytes allocated per order across 19 allocations, keeping garbage collector pause times below 1ms.
-3. **Normalization Speed**: Administrative text normalizer processes complex Vietnamese strings (`"TP. Hồ Chí Minh"` $\rightarrow$ `"hồ chí minh"`) in **165 nanoseconds**.
+### Key Takeaways
+1. **Single-Order Latency**: A complete end-to-end order (validation $\rightarrow$ address mapping $\rightarrow$ lane classification $\rightarrow$ Dijkstra shortest path $\rightarrow$ integer fee calculation $\rightarrow$ hub dispatch $\rightarrow$ JSON serialization) executes in **$1.89\text{–}1.94\,\mu\text{s}$**.
+2. **Minimal Memory Allocations**: 938 bytes allocated per order across 19 allocations, with zero date-string formatting allocations inside the dispatch search loop.
+3. **Normalization Speed**: Vietnamese administrative text normalizer processes strings (`"TP. Hồ Chí Minh"` $\rightarrow$ `"hồ chí minh"`) in **165 nanoseconds**.
 
 ---
 
-## 3. The $O(N^2) \rightarrow O(N)$ Dispatch Optimization Case Study
+## 3. Dispatch Optimization Evolution: $O(N^2) \rightarrow$ `firstAvailable` $\rightarrow$ 64-Day `dayBlock` Index
 
-### The Problem
-During initial scale testing, processing 100,000 orders against a capacity-constrained hub took **7.01 seconds** ($\sim 14,000\text{ orders/sec}$), and scaling to 1,000,000 orders was projected to take over 10 minutes.
+### Stage 1: Initial Bottleneck ($O(N^2)$ Day-by-Day Scan)
+Scanning day-by-day with string keys (`"normHub|YYYY-MM-DD"`) took **7.01s for 100k orders** (~14k orders/sec), projecting >10 minutes for 1M orders.
 
-### Root Cause Analysis
-In `internal/dispatch/dispatch.go`, when orders fill a hub's daily capacity, subsequent orders must find the earliest candidate day with available space:
+### Stage 2: Naive `firstAvailable` Frontier (Fast, but Subtle Correctness Bug Caught in Audit)
+A single `firstAvailable[normHub]` pointer brought 1M orders down to **5.50s**, **but our AC audit discovered a correctness defect**:
+- If Day 1 has partial remaining capacity (e.g., 20 kg left) and larger orders (30 kg) spill onto Day 2 and fill Day 2 to 0 kg, a global `firstAvailable` pointer advanced to Day 3 — causing a subsequent smaller 10 kg order on Day 1 to skip Day 1!
+- Similarly, non-chronological orders (Day 10 filled before a Day 8 order arrives) would skip open capacity on Day 8.
+
+### Stage 3: Final Design — 64-Day Bitmask `dayBlock` Index (Exact & Faster)
+In `internal/dispatch/dispatch.go`, each hub calendar is partitioned into contiguous 64-day blocks keyed by integer day number (`d = unix / 86400`, `blockID = d >> 6`):
+
 ```go
-// Before: O(N^2) day-by-day scanning
-candidateDay := orderDate
-for {
-    normDayHub := resolveHub(..., candidateDay, ...)
-    rem := hubState.getRemaining(normDayHub, candidateDay)
-    if rem >= chargeableG {
-        hubState.deduct(...)
-        return ...
-    }
-    candidateDay = candidateDay.AddDate(0, 0, 1)
+type dayBlock struct {
+    touched uint64  // bit i == 1 means day (blockID*64 + i) has been initialized
+    rems    [64]int // remaining grams for each day in the block
+    maxRem  int     // exact max(rems[0..63]) when touched == ^uint64(0)
 }
 ```
-When $1,000,000$ orders saturate a hub over thousands of calendar days:
-* Order $N$ had to scan through every already-full day ($0, 1, 2, \dots, K$) before finding an open slot.
-* For each day checked, it performed string formatting (`date.Format("2006-01-02")`), map lookups, and temporal capacity board lookups.
-* This resulted in an $O(N \cdot K)$ quadratic scanning loop.
 
-### The Solution: `firstAvailable` Fast-Forward Frontier
-We augmented `HubState` with an active frontier pointer:
-```go
-type HubState struct {
-    remaining      map[string]int       // key: "normHub|YYYY-MM-DD" -> remaining grams
-    firstAvailable map[string]time.Time // normHub -> earliest date that can possibly have room
-    ...
-}
-```
-1. **Instant Fast-Forwarding**: When an order arrives, if `candidateDay < firstAvailable[normHub]`, `candidateDay` immediately jumps to `firstAvailable[normHub]` in a single $O(1)$ operation, completely bypassing thousands of saturated days.
-2. **Frontier Advancement**: Whenever a day's remaining capacity drops to $\le 0$, `firstAvailable[normHub]` is advanced past all contiguous saturated days.
-3. **Partial-Slot Backfilling**: Days with partial remaining capacity ($0 < \text{rem} < \text{capacity}$) remain accessible for smaller orders.
+Why this wins on both **correctness** and **speed**:
+1. **Zero false skips**: A 64-day block is skipped only when **all 64 days are touched** (`touched == ^uint64(0)`) **and** `maxRem < chargeableG` — mathematically guaranteeing no earlier partial-capacity day or out-of-order open day is ever skipped.
+2. **Handles partial-remainder saturation**: Even when every day in a 64-day block has non-zero leftover capacity (e.g., 10 kg left on every 60 kg day), a 25 kg order skips all 64 days in O(1), while a 5 kg order still finds Day 0 immediately.
+3. **Merger Day boundary safety**: For motorbike orders with `d < mergerDay`, any block skip that would cross `mergerDay` is clamped to `mergerDay` so hub switching (`Bình Dương` $\rightarrow$ `Hồ Chí Minh`) is always evaluated.
+4. **Zero-allocation hot loop**: Integer `dayNum` keys + pre-resolved `(normPreHub, normPostHub)` eliminate `time.Format` and `normalize.Name` inside the search loop.
 
 ### Measured Impact
-* **100,000 orders**: Time dropped from **7.01s** $\rightarrow$ **0.55s** (**12.7x speedup**).
-* **1,000,000 orders**: Completed in **5.42 seconds** at **184,661 orders/second**.
+- **100,000 orders (naive)**: 7.01s (~14,200 orders/sec)
+- **1,000,000 orders (`firstAvailable`)**: 5.50s (181,676 orders/sec — had partial-fill edge bug)
+- **1,000,000 orders (`dayBlock` 64-day index)**: **5.10s (196,215 orders/sec — 100% exact)**
 
 ---
 
-## 4. Live Progress Telemetry
-
-To ensure operators and judges have complete visibility during large ingestion runs, the engine emits real-time progress to `os.Stderr` every 100,000 orders:
-```
-[Engine] Processed 100000 orders in 0.5s (185334 orders/sec)
-[Engine] Processed 200000 orders in 1.1s (186483 orders/sec)
-[Engine] Processed 300000 orders in 1.6s (185482 orders/sec)
-[Engine] Processed 400000 orders in 2.1s (186242 orders/sec)
-[Engine] Processed 500000 orders in 2.7s (185332 orders/sec)
-[Engine] Processed 600000 orders in 3.2s (185307 orders/sec)
-[Engine] Processed 700000 orders in 3.8s (185680 orders/sec)
-[Engine] Processed 800000 orders in 4.3s (185866 orders/sec)
-[Engine] Processed 900000 orders in 4.8s (185583 orders/sec)
-[Engine] Processed 1000000 orders in 5.4s (184661 orders/sec)
-[Engine] Completed 1000000 orders in 5.42s (184661 orders/sec)
-```
-Because progress telemetry is directed to `stderr`, piped `stdout` streams remain pure newline-delimited JSON.
-
----
-
-## 5. How to Reproduce
+## 4. How to Reproduce
 
 Run the automated scale benchmark script:
 ```bash
 ./test-scale.sh
 ```
 
-Or run directly using standard CLI tools:
+Or run directly via `run.sh`:
 ```bash
-# 1. Generate 1,000,000 orders
 go run ./cmd/loadgen -n 1000000 -out load/orders-1m.jsonl
-
-# 2. Run engine and time execution
-time ./engine data/ < load/orders-1m.jsonl | wc -l
+time ./run.sh data < load/orders-1m.jsonl | wc -l
 ```

@@ -11,20 +11,20 @@ This matrix maps every explicit requirement from the challenge description to ou
 
 | Requirement / AC | Deliverable / Artifact | Implemented File & Test | Status |
 |---|---|---|---|
-| **AC-01**: Lane Classification | LOCAL, SAME_PROVINCE, SAME_REGION, CROSS_REGION | [internal/pricing/pricing.go](file:///Users/johnny/Projects/coding-challenges/internal/pricing/pricing.go#L110) | ✅ Complete |
-| **AC-02**: Base Fees & Volumetric Weight | Max(actual, volume/5), tiered block fees | [internal/pricing/pricing.go](file:///Users/johnny/Projects/coding-challenges/internal/pricing/pricing.go#L140), [fees_test.go](file:///Users/johnny/Projects/coding-challenges/internal/pricing/fees_test.go) | ✅ Complete |
-| **AC-03**: Fuel Surcharges & 3 Roundings | Petrol (bike) / Diesel (truck), 3 discrete roundings | [internal/pricing/pricing.go](file:///Users/johnny/Projects/coding-challenges/internal/pricing/pricing.go#L170), [fees_test.go](file:///Users/johnny/Projects/coding-challenges/internal/pricing/fees_test.go) | ✅ Complete |
-| **AC-04**: Strict Validation Priority | NO_PRICE_BOARD $\rightarrow$ UNKNOWN_PROVINCE $\rightarrow$ MISSING_DISTRICT $\rightarrow$ BAD_WEIGHT $\rightarrow$ BAD_DIMENSIONS | [internal/pricing/pricing.go](file:///Users/johnny/Projects/coding-challenges/internal/pricing/pricing.go#L15), [integration_test.go](file:///Users/johnny/Projects/coding-challenges/tests/integration_test.go) | ✅ Complete |
-| **AC-05**: Dispatch & Hub Capacity | Earliest open day, TOO_HEAVY check on order date | [internal/dispatch/dispatch.go](file:///Users/johnny/Projects/coding-challenges/internal/dispatch/dispatch.go), [integration_test.go](file:///Users/johnny/Projects/coding-challenges/tests/integration_test.go) | ✅ Complete |
-| **AC-06**: Merger Day (2025-07-01) | Abolish districts, address translation, slipping hub switch | [internal/engine/engine.go](file:///Users/johnny/Projects/coding-challenges/internal/engine/engine.go#L135), [mapping.csv](file:///Users/johnny/Projects/coding-challenges/data/mapping.csv) | ✅ Complete |
-| **AC-07 Rule 1**: Backward Compat (Old Price) | Pre-merger order keeps its historical pricing and lane | [tests/integration_test.go#TestBackwardCompat_OldOrderKeepsPrice](file:///Users/johnny/Projects/coding-challenges/tests/integration_test.go#L60) | ✅ Complete |
-| **AC-07 Rule 2**: Backward Compat (Old Address) | Post-merger legacy & new addresses give identical quote | [tests/integration_test.go#TestBackwardCompat_OldNewAddressSameQuote](file:///Users/johnny/Projects/coding-challenges/tests/integration_test.go#L75) | ✅ Complete |
-| **AC-08**: Deduplication & Idempotency | Seen `order_id` returns cached quote with `duplicate: true` | [internal/engine/engine.go](file:///Users/johnny/Projects/coding-challenges/internal/engine/engine.go#L36), [TestDuplicateOrder](file:///Users/johnny/Projects/coding-challenges/tests/integration_test.go#L117) | ✅ Complete |
-| **AC-09**: 1M Orders Scale ($<60\text{s}$) | Process 1,000,000 orders in under 60 seconds | [test-scale.sh](file:///Users/johnny/Projects/coding-challenges/test-scale.sh) (**5.50s, 181,676 orders/sec**) | ✅ Complete |
-| **AC-10**: Distance Rule (2025-09-01) | Shortest road path via Dijkstra, vehicle selection, extra days | [internal/data/routing.go](file:///Users/johnny/Projects/coding-challenges/internal/data/routing.go), [TestIndirectRoute](file:///Users/johnny/Projects/coding-challenges/tests/integration_test.go#L136) | ✅ Complete |
-| **Executable Entrypoint** | `./run.sh [dataDir]` with stdin $\rightarrow$ stdout streaming | [run.sh](file:///Users/johnny/Projects/coding-challenges/run.sh) & [cmd/engine/main.go](file:///Users/johnny/Projects/coding-challenges/cmd/engine/main.go) | ✅ Complete |
-| **Mandatory Tests** | 5 required tests + worked examples runner | [tests/integration_test.go](file:///Users/johnny/Projects/coding-challenges/tests/integration_test.go) & [test-examples.sh](file:///Users/johnny/Projects/coding-challenges/test-examples.sh) | ✅ Complete |
-| **System README** | Mermaid diagram, merger date explanation, scale question, AI section | [README.md](file:///Users/johnny/Projects/coding-challenges/README.md) | ✅ Complete |
+| **AC-01**: Lane Classification | LOCAL, SAME_PROVINCE, SAME_REGION, CROSS_REGION | [`internal/pricing/pricing.go`](../internal/pricing/pricing.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
+| **AC-02**: Base Fees & Volumetric Weight | Max(actual, volume/5), tiered block fees | [`internal/pricing/pricing.go`](../internal/pricing/pricing.go), [`internal/pricing/fees_test.go`](../internal/pricing/fees_test.go) | ✅ Complete |
+| **AC-03**: Fuel Surcharges & 3 Roundings | Pure integer petrol/diesel surcharge, 3 discrete roundings | [`internal/pricing/pricing.go`](../internal/pricing/pricing.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
+| **AC-04**: Strict Validation Priority | NO_PRICE_BOARD $\rightarrow$ UNKNOWN_PROVINCE $\rightarrow$ MISSING_DISTRICT $\rightarrow$ BAD_WEIGHT $\rightarrow$ BAD_DIMENSIONS | [`internal/pricing/pricing.go`](../internal/pricing/pricing.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
+| **AC-05**: Dispatch & Hub Capacity | 64-day `dayBlock` bitmask calendar, earliest open day, TOO_HEAVY check on order date | [`internal/dispatch/dispatch.go`](../internal/dispatch/dispatch.go), [`internal/dispatch/dispatch_test.go`](../internal/dispatch/dispatch_test.go) | ✅ Complete |
+| **AC-06**: Merger Day | Abolish districts, address translation, slipping hub switch (date read from `mapping.csv`) | [`internal/engine/engine.go`](../internal/engine/engine.go), [`data/mapping.csv`](../data/mapping.csv) | ✅ Complete |
+| **AC-07 Rule 1**: Backward Compat (Old Price) | Pre-merger order keeps its historical pricing and lane | [`tests/integration_test.go`](../tests/integration_test.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
+| **AC-07 Rule 2**: Backward Compat (Old Address) | Post-merger legacy & new addresses give identical quote | [`tests/integration_test.go`](../tests/integration_test.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
+| **AC-08**: Deduplication & Idempotency | Seen `order_id` (quoted or rejected) returns cached quote with `duplicate: true` | [`internal/engine/engine.go`](../internal/engine/engine.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
+| **AC-09**: 1M Orders Scale ($<60\text{s}$) | Process 1,000,000 orders in under 60 seconds | [`test-scale.sh`](../test-scale.sh) (**5.10s, 196,215 orders/sec**) | ✅ Complete |
+| **AC-10**: Distance Rule | Shortest road path via Dijkstra, vehicle selection, extra days (date read from `roads.json`) | [`internal/data/routing.go`](../internal/data/routing.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
+| **Executable Entrypoint** | Portable `./run.sh [dataDir]` with stdin $\rightarrow$ stdout streaming & zero system clock calls | [`run.sh`](../run.sh) & [`cmd/engine/main.go`](../cmd/engine/main.go) | ✅ Complete |
+| **Mandatory Tests** | 5 required tests + full AC-01..10 verification + worked examples runner | [`tests/integration_test.go`](../tests/integration_test.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go), [`test-examples.sh`](../test-examples.sh) | ✅ Complete |
+| **System Docs & ADRs** | Concise README + AI/Architecture Reference + 12 ADRs + Collaboration Log | [`README.md`](../README.md), [`docs/ARCHITECTURE_CONTEXT.md`](ARCHITECTURE_CONTEXT.md), [`docs/TECHNICAL_DECISIONS.md`](TECHNICAL_DECISIONS.md) | ✅ Complete |
 
 ---
 
@@ -34,7 +34,7 @@ The submission accounts for 70 points allocated across 7 categories:
 
 ### 1. Correct Results on Judges' Scenarios (18 points)
 - **Goal**: Engine must produce exact, byte-for-byte expected JSON quotes on judges' private scenario files.
-- **Verification**: All 19 blocks (22 worked examples) in [examples/worked-examples.json](file:///Users/johnny/Projects/coding-challenges/examples/worked-examples.json) pass with 100% field equality via `./test-examples.sh`.
+- **Verification**: All 19 blocks (22 worked examples) in [`examples/worked-examples.json`](../examples/worked-examples.json) pass with 100% field equality via `./test-examples.sh`, plus full AC-01..AC-10 and CLI edge cases in [`tests/ac_verification_test.go`](../tests/ac_verification_test.go).
 
 ### 2. Pricing Model Design (8 points)
 - **Goal**: Fees, block sizes, fuel settings, and capacity read entirely from configuration files; pure separation of concerns; Vietnamese normalization function; shortest path function; integer arithmetic for money with discrete roundings.
@@ -59,21 +59,23 @@ The submission accounts for 70 points allocated across 7 categories:
 ### 5. Working with AI (7 points)
 - **Goal**: Documented instructions, description of human vs AI responsibilities, and how AI-generated work was checked, highlighting **at least one mistake it made and how it was discovered**.
 - **Evidence**:
-  - [docs/COLLABORATION_LOG.md](file:///Users/johnny/Projects/coding-challenges/docs/COLLABORATION_LOG.md) documents the dialogue, human steering, tiered model selection, and the bug detection.
-  - **Required Mistake Example**: Prefix normalization regression in `TestName/Xã_An_Xuân` where accented character `"xã"` was mishandled by the code generation subagent and caught by the automated test suite.
+  - [`docs/COLLABORATION_LOG.md`](COLLABORATION_LOG.md) documents the dialogue, human steering, tiered model selection, and bug detection across both sessions.
+  - **Documented Mistake Examples**: (1) Prefix normalization regression in `TestName/Xã_An_Xuân` caught by unit tests, and (2) `firstAvailable` frontier skipping earlier partial-capacity days caught during AC audit and replaced with a 64-day `dayBlock` bitmask index (`ADR-11`).
 
 ### 6. Tests & Reliability (10 points)
 - **Goal**: Mandatory tests for backward compatibility rules, hub overflow, duplicate detection, and indirect route.
 - **Evidence**:
-  - `tests/integration_test.go` has dedicated tests for all 5 required scenarios.
-  - `tests/bench_test.go` tests memory allocations and latency.
+  - `tests/integration_test.go` covers all 5 mandatory challenge scenarios.
+  - `internal/dispatch/dispatch_test.go` and `tests/ac_verification_test.go` verify AC-01..AC-10 edge cases, partial-fill spillover, out-of-order dates, zero-hardcoding custom datasets, and external-CWD `run.sh` execution.
+  - `tests/bench_test.go` benchmarks memory allocations and latency.
 
 ### 7. Documentation & Communication (11 points)
 - **Goal**: Clear architecture diagram, merger date design reasoning, answer to the 20M orders scale question, and crisp instructions.
 - **Evidence**:
-  - [README.md](file:///Users/johnny/Projects/coding-challenges/README.md) with comprehensive Mermaid flowcharts and scale answers.
-  - [docs/TECHNICAL_DECISIONS.md](file:///Users/johnny/Projects/coding-challenges/docs/TECHNICAL_DECISIONS.md) with 10 formal ADRs.
-  - [docs/SCALE_BENCHMARK.md](file:///Users/johnny/Projects/coding-challenges/docs/SCALE_BENCHMARK.md) with the 1M performance benchmark.
+  - [`README.md`](../README.md) with Mermaid flowchart, merger rationale, scale answer, and concise AI summary.
+  - [`docs/ARCHITECTURE_CONTEXT.md`](ARCHITECTURE_CONTEXT.md) for deep technical & AI-agent onboarding context and 10-minute rule-change playbook.
+  - [`docs/TECHNICAL_DECISIONS.md`](TECHNICAL_DECISIONS.md) with 12 formal ADRs (ADR-01..ADR-12).
+  - [`docs/SCALE_BENCHMARK.md`](SCALE_BENCHMARK.md) with the 1M performance benchmark (**5.10s / 196,215 orders/sec**).
 
 ---
 
@@ -92,13 +94,13 @@ The presentation is 30% of your total score. The judges look for:
 [Slide 3-4] System Architecture: The Pure Pipeline & Streaming Conveyor Belt
 [Slide 5-6] Tricky Technical Challenges & Architectural Decisions (ADRs)
             • Candidate-day Hub Resolution for Slipping Orders
-            • O(N) Fast-Forward Frontier for Saturated Hubs
+            • 64-Day Bitmask `dayBlock` Index for Saturated Hubs
 [Slide 7-8] Working with AI: Co-Design, Tiered Workers & Verification
-            • Human role (Architect) vs AI role (Implementer/Verifier)
-            • Caught defects (prefix normalizer & test types)
+            • Human role (Architect) vs AI role (Implementer/Auditor/Verifier)
+            • Caught defects (prefix normalizer & `firstAvailable` partial-fill bug)
 [Slide 9-10] Live Demonstration:
             • Running official 22 worked examples (./test-examples.sh)
-            • Running 1,000,000 orders scale test (./test-scale.sh: 5.50s)
+            • Running 1,000,000 orders scale test (./test-scale.sh: 5.10s)
 [Slide 11]  The Scale Question (20,000,000 orders architecture)
 [Live Demo] The 10-Minute Rule Change Challenge
 ```

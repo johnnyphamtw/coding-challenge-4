@@ -179,3 +179,29 @@ During Phase 4 and Phase 5 verification, the Verifier Agent executed `go test ./
 - 100% of unit and integration tests passing.
 - All 22 worked examples verified.
 - Complete documentation delivered in `README.md`, `docs/COLLABORATION_LOG.md`, and `docs/TECHNICAL_DECISIONS.md`.
+
+---
+
+## Session 2: Technical AC Hardening & Independent Spec Audit (Dec 2, 2026)
+
+### Goal
+Audit the engine strictly against all Acceptance Criteria (AC-01 through AC-10) and the Section 3.2 submission rubric to eliminate subtle judge-scenario risks and strengthen adaptability for the 10-minute live rule change.
+
+### Mistakes Caught During Audit (Human-Directed Review + Verification)
+1. **Dispatch `firstAvailable` Skipping Partial-Capacity Days (P0 Bug — AC-05)**:
+   - *How it was found*: Auditing `internal/dispatch/dispatch.go` line-by-line against non-monotonic dates and partial-fill spillover scenarios revealed that a single global `firstAvailable[normHub]` pointer jumped past Day 1 (20 kg remaining) whenever 30 kg orders spilled onto Day 2 and filled Day 2 to 0 kg.
+   - *Fix*: Replaced with a mathematically sound 64-day `dayBlock` bitmask + `maxRem` index (`ADR-11`), plus an optional `DayAllowed` hook for live demo rule changes. Improved 1M-order time from **5.50s → 5.10s** (196,215 orders/sec).
+2. **Floating-Point Surcharge & CLI System Clock Usage (P1 Rubric Gaps)**:
+   - *How it was found*: Cross-checking `pricing.go` and `cmd/engine/main.go` against Section 3.2 (*"Money stays in whole numbers"* and *"Nothing reads the system clock"*).
+   - *Fix*: Converted `CalculateSurcharge` to pure integer `(baseFee * pct) / 100` and removed `time.Now()` progress logging from `cmd/engine/main.go` (`ADR-12`).
+3. **`run.sh` Relative `dataDir` Path Bug (P0 CLI Harness Bug)**:
+   - *How it was found*: Tracing `cd "$(dirname "$0")"` before `./engine "$@"` showed that invoking `run.sh ./judge-data` from an external working directory would resolve `./judge-data` inside the repo instead of the judge's directory.
+   - *Fix*: Resolve caller-relative `$1` before `cd` and add timestamp-based incremental builds.
+
+### Tiered Subagent Verification (Gemini Flash)
+To validate every fix cost-effectively, two **Gemini Flash** subagents ran in parallel:
+- **Technical AC Spec Auditor (`research`, Flash)**: Independently audited all core engine files against Sections 2.1–2.8 & 3.2 — reported **PASS** across all criteria.
+- **AC Verification Test Author (`ac-test-author`, Flash)**: Authored `internal/dispatch/dispatch_test.go` (5 dispatch regression/adaptability tests) and `tests/ac_verification_test.go` (end-to-end AC-01..AC-10 + external-CWD `run.sh` black-box CLI test).
+
+### Documentation Restructuring
+Per human guidance, technical deep dives and AI-agent onboarding context were organized into `docs/ARCHITECTURE_CONTEXT.md` and `docs/TECHNICAL_DECISIONS.md` (ADRs 11–12), keeping `README.md` concise and easy for humans to read.

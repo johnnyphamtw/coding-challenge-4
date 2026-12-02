@@ -227,11 +227,27 @@ go test -v ./tests -run TestAllWorkedExamples
 
 ---
 
-## Documentation & Co-Design Records
+## Working with AI
 
-For the presentation and detailed architectural inspection, please refer to:
-- [Deliverables & Expected Outcomes Guide](file:///Users/johnny/Projects/coding-challenges/docs/DELIVERABLES_AND_EXPECTED_OUTCOMES.md): Complete mapping of all AC requirements, 70-point evaluation breakdown, presentation slide guide, and strategy for the 10-minute live demo rule change.
-- [1,000,000 Orders Scale Benchmark (AC-09)](file:///Users/johnny/Projects/coding-challenges/docs/SCALE_BENCHMARK.md): Complete performance report, micro-benchmarks, and case study of the $O(N^2) \rightarrow O(N)$ capacity fast-forward optimization (181,676 orders/sec).
-- [Technical Decisions & Architecture Decision Records (ADRs)](file:///Users/johnny/Projects/coding-challenges/docs/TECHNICAL_DECISIONS.md): In-depth trade-off analyses on Go selection, pipeline processing, temporal `BoardLookup[T]`, normalization, Dijkstra routing, and candidate-day hub allocation.
-- [Human-AI Collaboration Log](file:///Users/johnny/Projects/coding-challenges/docs/COLLABORATION_LOG.md): Full transcript and narrative of the human-AI co-design dialogue, planning approval, Flash worker delegation, permission management, and self-healing test fixes.
+We used an AI coding assistant (**Antigravity** with tiered **Gemini Flash** subagents) in a human-led co-design workflow:
+- **Human role**: Defined architecture decisions (Go pipeline, `BoardLookup[T]`, `dayBlock` dispatch invariants, ADRs), reviewed rubric compliance, and steered verification.
+- **AI role**: Implemented modular packages, ran independent spec audits, and generated targeted unit, integration, and AC verification suites.
+- **Verification & Mistakes Caught**: Every change was verified against `./test-examples.sh`, `go test -count=1 ./...`, and `./test-scale.sh`. Our review caught two concrete AI-introduced defects before submission: (1) a Vietnamese prefix-stripping regression on `"Xã An Xuân"` caught by unit tests, and (2) an overly aggressive `firstAvailable` dispatch fast-forward that could skip earlier days with remaining partial capacity — replaced by an exact 64-day `dayBlock` bitmask index (see [ADR-11](docs/TECHNICAL_DECISIONS.md#adr-11-64-day-bitmask-dayblock-dispatch-index)).
+
+Full transcripts, prompts, and audit trails are kept in [`docs/COLLABORATION_LOG.md`](docs/COLLABORATION_LOG.md).
+
+---
+
+## Documentation & Deep-Dive References
+
+To keep this README concise for human readers, detailed architecture specs, ADRs, and AI-agent context live in `docs/`:
+
+- **[Architecture Context & AI Reference](docs/ARCHITECTURE_CONTEXT.md)**: Package map, pipeline invariants, AC-to-test traceability matrix, 10-minute live rule change playbook, and open TODOs.
+- **[Technical Decisions & ADRs (ADR-01..ADR-12)](docs/TECHNICAL_DECISIONS.md)**: Rationale and trade-offs across language choice, temporal lookups, 64-day `dayBlock` dispatch, integer money arithmetic, and CLI portability.
+- **[1,000,000 Orders Scale Benchmark (AC-09)](docs/SCALE_BENCHMARK.md)**: Micro-benchmarks and throughput report (**5.10s / 196,215 orders/sec**).
+- **[Deliverables & Evaluation Guide](docs/DELIVERABLES_AND_EXPECTED_OUTCOMES.md)**: Rubric checklist and Demo Day presentation structure.
+- **[Human-AI Collaboration Log](docs/COLLABORATION_LOG.md)**: Co-design dialogue, tiered Flash subagent workflows, and defect-catching record.
+
+### Open TODOs
+- [ ] Practice a mock **10-minute live rule change** against the engine using the playbook in [`docs/ARCHITECTURE_CONTEXT.md`](docs/ARCHITECTURE_CONTEXT.md#4-10-minute-live-rule-change-playbook).
 
