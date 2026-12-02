@@ -49,11 +49,22 @@
       </button>
       <button class="nav-tab" data-page="scale" role="tab" aria-selected="false">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-        Scale &amp; 1M
+        Scale &amp; 20M
+      </button>
+      <button class="nav-tab" data-page="design" role="tab" aria-selected="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+        Design &amp; AI
       </button>
     </nav>
 
     <div class="topbar-right">
+      <button id="btnPresenterToggle" class="btn btn-ghost btn-sm btn-presenter" type="button" title="Toggle Guided 7-Beat Demo Mode (Shortcut: P)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 21h8"/><path d="M12 17v4"/>
+        </svg>
+        <span>Presenter</span>
+      </button>
       <button id="btnResetState" class="btn btn-ghost btn-sm" title="Reset deduplication cache and hub capacity state">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
@@ -334,7 +345,7 @@
           <div class="panel-card-head">
             <div>
               <div class="insp-title">Live Hub Capacity State</div>
-              <div class="insp-sub">Active reservations &amp; O(1) <code>firstAvailable</code> frontiers</div>
+              <div class="insp-sub">Active reservations &amp; 64-day bitmask <code>dayBlock</code> calendars</div>
             </div>
             <div class="hub-state-pills">
               <span class="badge">Cache: <strong id="cacheCount">0</strong></span>
@@ -354,31 +365,31 @@
     </section>
 
     <!-- ================================================================ -->
-    <!-- PAGE 4: SCALE & 1,000,000 ORDERS BENCHMARK                       -->
+    <!-- PAGE 4: SCALE, 1M BENCHMARK & 20M DISTRIBUTED ARCHITECTURE       -->
     <!-- ================================================================ -->
     <section id="pageScale" class="page-view hidden">
       <div class="page-header-row">
         <div>
-          <h1 class="page-title">Scale &amp; 1,000,000-Order Benchmark (AC-09)</h1>
-          <p class="page-sub">Measured CLI throughput on consumer hardware (Apple M5 Pro) plus a live hot-path Go benchmark runner.</p>
+          <h1 class="page-title">Scale, 1M Benchmark &amp; 20M Architecture</h1>
+          <p class="page-sub">Measured CLI throughput on consumer hardware (Apple M5 Pro), live hot-path benchmark runner, and 20M orders/day distributed scale design.</p>
         </div>
-        <span class="verify-badge">Target &lt; 60s · 10.9× Safety Margin</span>
+        <span class="verify-badge">Target &lt; 60s · 11.7× Safety Margin</span>
       </div>
 
       <!-- 4 Hero KPI Cards -->
       <div class="kpi-grid-4">
         <div class="kpi-card">
-          <div class="kpi-val accent-emerald">5.50s</div>
+          <div class="kpi-val accent-emerald">5.10s</div>
           <div class="kpi-lbl">1,000,000 Orders Total</div>
           <div class="kpi-sub">AC-09 target: &lt; 60.0s</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-val accent-cyan">181,676</div>
+          <div class="kpi-val accent-cyan">196,215</div>
           <div class="kpi-lbl">Orders / Second</div>
           <div class="kpi-sub">Sustained JSONL stream</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-val accent-amber">1.98 µs</div>
+          <div class="kpi-val accent-amber">1.89 µs</div>
           <div class="kpi-lbl">End-to-End Latency</div>
           <div class="kpi-sub">938 B · 19 allocs/op</div>
         </div>
@@ -414,30 +425,37 @@
       <!-- 2-Column Case Study & Micro-Benchmarks -->
       <div class="split-2col split-equal">
         <div class="panel map-panel">
-          <div class="insp-title" style="margin-bottom:4px;">O(N²) → O(N) Dispatch Frontier Optimization</div>
-          <div class="insp-sub" style="margin-bottom:14px;">Measured impact on 100,000 orders hitting capacity-saturated hubs</div>
+          <div class="insp-title" style="margin-bottom:4px;">Dispatch Evolution: O(N²) → 64-Day <code>dayBlock</code> Index</div>
+          <div class="insp-sub" style="margin-bottom:14px;">From naive scan to exact bitmask fast-forward (ADR-11)</div>
 
           <div class="speedup-bars">
             <div class="speedup-row">
               <div class="speedup-meta">
-                <span>Before · Naive Day-by-Day Scan (O(N·K))</span>
-                <span class="mono accent-rose">7.01s (~14k ops/s)</span>
+                <span>1. Naive Day-by-Day Scan (O(N·K))</span>
+                <span class="mono accent-rose">7.01s / 100k (~14k ops/s)</span>
               </div>
               <div class="progress-track"><div class="progress-fill full" style="width:100%"></div></div>
             </div>
             <div class="speedup-row">
               <div class="speedup-meta">
-                <span>After · <code>firstAvailable</code> Frontier (O(N))</span>
-                <span class="mono accent-emerald">0.55s (~182k ops/s · 12.7× faster)</span>
+                <span>2. Interim <code>firstAvailable</code> Frontier</span>
+                <span class="mono accent-amber">5.50s / 1M (partial-fill bug caught!)</span>
               </div>
-              <div class="progress-track"><div class="progress-fill" style="width:8%"></div></div>
+              <div class="progress-track"><div class="progress-fill warn" style="width:11%"></div></div>
+            </div>
+            <div class="speedup-row">
+              <div class="speedup-meta">
+                <span>3. Final 64-Day Bitmask <code>dayBlock</code></span>
+                <span class="mono accent-emerald">5.10s / 1M (196k ops/s · 100% exact)</span>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:7%"></div></div>
             </div>
           </div>
 
           <ul class="arch-list">
-            <li><strong>O(1) Fast-Forward:</strong> Jump directly past thousands of contiguous full days via <code>firstAvailable[normHub]</code>.</li>
-            <li><strong>Partial-Slot Backfilling:</strong> Days with partial remaining capacity remain open for smaller parcels.</li>
-            <li><strong>Merger-Aware Re-Resolution:</strong> If fast-forwarding crosses <code>2025-07-01</code>, the hub dynamically re-resolves to the merged province.</li>
+            <li><strong>Mathematically Sound Skip:</strong> Only skips a 64-day block when all 64 days are initialized (<code>touched == ^uint64(0)</code>) AND <code>maxRem &lt; chargeableG</code>.</li>
+            <li><strong>Zero False Skips:</strong> Partial-capacity backfills and out-of-order dates never skip earlier open slots.</li>
+            <li><strong>Merger Boundary Clamping:</strong> Motorbike jumps clamp at <code>MergerDate</code> so slipping orders always switch hubs cleanly.</li>
           </ul>
         </div>
 
@@ -450,9 +468,9 @@
               <tr><th>Benchmark</th><th>Time / Op</th><th>Memory</th><th>Allocs</th></tr>
             </thead>
             <tbody>
-              <tr><td class="mono">ProcessOrder_Quoted</td><td class="mono accent-emerald">1,985 ns</td><td class="mono">938 B</td><td class="mono">19</td></tr>
-              <tr><td class="mono">ProcessOrder_Unique</td><td class="mono accent-emerald">1,996 ns</td><td class="mono">938 B</td><td class="mono">19</td></tr>
-              <tr><td class="mono">ProcessOrder_Duplicate</td><td class="mono accent-violet">2,238 ns</td><td class="mono">1,058 B</td><td class="mono">26</td></tr>
+              <tr><td class="mono">ProcessOrder_Quoted</td><td class="mono accent-emerald">1,943 ns</td><td class="mono">938 B</td><td class="mono">19</td></tr>
+              <tr><td class="mono">ProcessOrder_Unique</td><td class="mono accent-emerald">1,894 ns</td><td class="mono">938 B</td><td class="mono">19</td></tr>
+              <tr><td class="mono">ProcessOrder_Duplicate</td><td class="mono accent-violet">2,137 ns</td><td class="mono">1,058 B</td><td class="mono">26</td></tr>
               <tr><td class="mono">Normalize_Prefix</td><td class="mono accent-cyan">165 ns</td><td class="mono">80 B</td><td class="mono">4</td></tr>
             </tbody>
           </table>
@@ -463,18 +481,307 @@
               <div class="pillar-desc">Generic binary search over effective dates for fuel &amp; capacity boards.</div>
             </div>
             <div class="pillar-item">
-              <div class="pillar-title">Symmetric Dijkstra Cache</div>
-              <div class="pillar-desc">Min-heap routing memoized by sorted <code>depotA|depotB</code> pair.</div>
+              <div class="pillar-title">Pure Integer Money</div>
+              <div class="pillar-desc">Zero <code>float64</code> surcharge math; exact integer division <code>(base*pct)/100</code>.</div>
             </div>
             <div class="pillar-item">
-              <div class="pillar-title">Zero-Overhead CLI</div>
-              <div class="pillar-desc">UI uses a separate traced wrapper; CLI hot path stays untouched.</div>
+              <div class="pillar-title">Zero-Clock CLI</div>
+              <div class="pillar-desc"><code>cmd/engine</code> never calls <code>time.Now()</code>; UI tracing stays isolated.</div>
             </div>
           </div>
         </div>
       </div>
+
+      <!-- 20,000,000 Orders/Day Distributed Architecture (Scale Question Answer) -->
+      <div id="scale20mSection" class="panel scale-20m-panel">
+        <div class="panel-card-head" style="margin-bottom:12px;">
+          <div>
+            <div class="insp-title">Scale Question: 20,000,000 Orders / Day Across Multiple Machines (ADR-15)</div>
+            <div class="insp-sub">What runs in parallel, what must preserve arrival order, and where mutable state lives.</div>
+          </div>
+          <span class="badge badge-cyan">Zero Cross-Hub Lock Contention</span>
+        </div>
+
+        <div class="arch-diagram-wrap">
+          <svg class="arch-20m-svg" viewBox="0 0 980 230" role="img" aria-label="20M Orders Distributed Architecture Diagram">
+            <defs>
+              <marker id="arrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--cyan)" />
+              </marker>
+              <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+              </marker>
+              <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)" />
+              </marker>
+              <marker id="arrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--violet)" />
+              </marker>
+            </defs>
+
+            <!-- Zone backgrounds -->
+            <rect x="170" y="10" width="248" height="210" rx="10" class="arch-zone zone-parallel" />
+            <text x="184" y="29" class="arch-zone-label accent-cyan-svg">STATELESS · HORIZONTALLY PARALLEL (~85% CPU)</text>
+
+            <rect x="444" y="10" width="328" height="210" rx="10" class="arch-zone zone-ordered" />
+            <text x="458" y="29" class="arch-zone-label accent-amber-svg">STATEFUL · ARRIVAL ORDER PER HUB</text>
+
+            <rect x="794" y="10" width="176" height="210" rx="10" class="arch-zone zone-state" />
+            <text x="808" y="29" class="arch-zone-label accent-emerald-svg">DURABLE STATE</text>
+
+            <!-- Clients / Gateway -->
+            <rect x="12" y="64" width="132" height="104" rx="8" class="arch-box" />
+            <text x="78" y="92" text-anchor="middle" class="arch-box-title">API Gateway</text>
+            <text x="78" y="111" text-anchor="middle" class="arch-box-sub">20M orders/day</text>
+            <text x="78" y="128" text-anchor="middle" class="arch-box-sub">~5,000+ peak/s</text>
+            <text x="78" y="149" text-anchor="middle" class="arch-box-tag">Dedupe Pre-Check</text>
+
+            <!-- Stateless Pricing Tier -->
+            <rect x="186" y="44" width="216" height="162" rx="8" class="arch-box box-cyan" />
+            <text x="294" y="68" text-anchor="middle" class="arch-box-title">N Stateless Pricing Workers</text>
+            <text x="200" y="92" class="arch-box-li">• AC-04 Input Validation</text>
+            <text x="200" y="111" class="arch-box-li">• NFC Normalize &amp; Mapping</text>
+            <text x="200" y="130" class="arch-box-li">• Lane + Floyd-Warshall APSP</text>
+            <text x="200" y="149" class="arch-box-li">• Integer Base + Fuel Surcharge</text>
+            <text x="200" y="172" class="arch-box-note">Hot-reloaded atomic DataStore</text>
+            <text x="200" y="190" class="arch-box-note">Routes by merged-group hub key</text>
+
+            <!-- Kafka Partitioned Log -->
+            <rect x="458" y="44" width="128" height="162" rx="8" class="arch-box box-amber" />
+            <text x="522" y="68" text-anchor="middle" class="arch-box-title">Kafka Topic</text>
+            <text x="522" y="86" text-anchor="middle" class="arch-box-sub">Keyed by Hub</text>
+            <rect x="470" y="98" width="104" height="24" rx="4" class="arch-pill" />
+            <text x="522" y="114" text-anchor="middle" class="arch-pill-txt">P0: HCM + BD</text>
+            <rect x="470" y="130" width="104" height="24" rx="4" class="arch-pill" />
+            <text x="522" y="146" text-anchor="middle" class="arch-pill-txt">P1: Hà Nội</text>
+            <rect x="470" y="162" width="104" height="24" rx="4" class="arch-pill" />
+            <text x="522" y="178" text-anchor="middle" class="arch-pill-txt">P2: Đông Nam Bộ</text>
+
+            <!-- Sequential Hub Workers -->
+            <rect x="612" y="48" width="146" height="46" rx="7" class="arch-box box-emerald" />
+            <text x="685" y="68" text-anchor="middle" class="arch-box-title-sm">Hub Worker · HCM</text>
+            <text x="685" y="84" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
+
+            <rect x="612" y="104" width="146" height="46" rx="7" class="arch-box box-emerald" />
+            <text x="685" y="124" text-anchor="middle" class="arch-box-title-sm">Hub Worker · HN</text>
+            <text x="685" y="140" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
+
+            <rect x="612" y="160" width="146" height="46" rx="7" class="arch-box box-emerald" />
+            <text x="685" y="180" text-anchor="middle" class="arch-box-title-sm">Hub Worker · Region</text>
+            <text x="685" y="196" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
+
+            <!-- Durable State Stores -->
+            <rect x="808" y="48" width="148" height="72" rx="8" class="arch-box box-violet" />
+            <text x="882" y="70" text-anchor="middle" class="arch-box-title-sm">Redis Cluster</text>
+            <text x="882" y="88" text-anchor="middle" class="arch-box-sub">order_id → quote</text>
+            <text x="882" y="105" text-anchor="middle" class="arch-box-sub">Idempotency + TTL</text>
+
+            <rect x="808" y="134" width="148" height="72" rx="8" class="arch-box box-emerald" />
+            <text x="882" y="156" text-anchor="middle" class="arch-box-title-sm">Hub State / WAL</text>
+            <text x="882" y="174" text-anchor="middle" class="arch-box-sub">hub:{name}:{day}</text>
+            <text x="882" y="191" text-anchor="middle" class="arch-box-sub">Snapshots + Replay</text>
+
+            <!-- Connecting Arrows -->
+            <line x1="144" y1="116" x2="184" y2="116" stroke="var(--cyan)" stroke-width="2" marker-end="url(#arrCyan)" />
+            <line x1="402" y1="116" x2="456" y2="116" stroke="var(--amber)" stroke-width="2" marker-end="url(#arrAmber)" />
+            <line x1="586" y1="110" x2="610" y2="71" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+            <line x1="586" y1="142" x2="610" y2="127" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+            <line x1="586" y1="174" x2="610" y2="183" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+            <line x1="758" y1="84" x2="806" y2="84" stroke="var(--violet)" stroke-width="1.8" marker-end="url(#arrViolet)" />
+            <line x1="758" y1="170" x2="806" y2="170" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+          </svg>
+        </div>
+
+        <div class="pillar-grid" style="margin-top:14px;">
+          <div class="pillar-item">
+            <div class="pillar-title">1. Runs in Parallel (~85% CPU)</div>
+            <div class="pillar-desc">Validation, NFC normalization, mapping, lane classification, Floyd-Warshall APSP matrix lookup, and integer pricing are 100% stateless and scale linearly across N machines.</div>
+          </div>
+          <div class="pillar-item">
+            <div class="pillar-title">2. Arrival Order Per Hub</div>
+            <div class="pillar-desc">Hub capacity (AC-05) and idempotency first-write (AC-08) must be serialized. Partitioning Kafka by <code>origin_hub</code> lets one sequential Go worker (~200k ops/s) own each hub with zero distributed locks.</div>
+          </div>
+          <div class="pillar-item">
+            <div class="pillar-title">3. Merger-Day Shard Safety</div>
+            <div class="pillar-desc">Provinces that merge together (e.g. Bình Dương + HCM) share one <strong>merged-group partition key</strong> (<code>hồ chí minh</code>) so slipping pre-merger orders shift hubs inside one worker — no 2PC!</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- PAGE 5: SYSTEM DESIGN, TRADE-OFFS & WORKING WITH AI              -->
+    <!-- ================================================================ -->
+    <section id="pageDesign" class="page-view hidden">
+      <div class="page-header-row">
+        <div>
+          <h1 class="page-title">System Design, Trade-Offs &amp; Working with AI</h1>
+          <p class="page-sub">Key Architecture Decision Records (ADR-01..ADR-15), human-AI co-design verification, real AI defects caught, and live rule-change readiness.</p>
+        </div>
+        <span class="verify-badge">15 ADRs · Red→Green→Refactor TDD</span>
+      </div>
+
+      <!-- Section 1: Flagship Architectural Trade-Offs -->
+      <div class="section-row" style="margin-bottom:10px;">
+        <span class="section-eyebrow">KEY SYSTEM DESIGN TRADE-OFFS (ADRS)</span>
+        <span class="muted" style="font-size:11.5px;">Why we chose this design &amp; what we consciously accepted</span>
+      </div>
+
+      <div class="adr-grid">
+        <div class="adr-card">
+          <div class="adr-head">
+            <span class="badge badge-cyan">ADR-01 &amp; 03</span>
+            <strong>Go Sequential Streaming CLI</strong>
+          </div>
+          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Python (too slow), Rust (higher edit friction), CLI goroutine pool</div>
+          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> Single-core CLI avoids sync overhead exceeding 1.89 µs/order; delivers <strong>5.10s / 1M</strong> with zero concurrency bugs.</div>
+        </div>
+
+        <div class="adr-card">
+          <div class="adr-head">
+            <span class="badge badge-emerald">ADR-11</span>
+            <strong>64-Day Bitmask <code>dayBlock</code> Calendar</strong>
+          </div>
+          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Naive scan (O(N²)), global <code>firstAvailable</code> pointer, segment tree</div>
+          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> ~528 B per 64-day block in exchange for mathematically sound skipping, Merger Day clamping, and 196k ops/s.</div>
+        </div>
+
+        <div class="adr-card">
+          <div class="adr-head">
+            <span class="badge badge-amber">ADR-04 &amp; 05</span>
+            <strong>Unified <code>BoardLookup[T]</code> &amp; Zero Clock</strong>
+          </div>
+          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Separate fuel/capacity lookups, hardcoded dates, wall-clock checks</div>
+          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> O(log B) binary search per lookup; guarantees identical temporal semantics and zero <code>time.Now()</code> in CLI.</div>
+        </div>
+
+        <div class="adr-card">
+          <div class="adr-head">
+            <span class="badge badge-cyan">ADR-07</span>
+            <strong>Lazy Dijkstra vs. Floyd-Warshall</strong>
+          </div>
+          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Uncached Dijkstra, upfront O(V³) APSP in CLI</div>
+          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> First unique pair pays Dijkstra; symmetric <code>min|max</code> cache gives O(1) thereafter (switch to APSP in multi-goroutine server).</div>
+        </div>
+
+        <div class="adr-card">
+          <div class="adr-head">
+            <span class="badge badge-violet">ADR-09 &amp; 13</span>
+            <strong>Untyped <code>RawOrder</code> &amp; Raw-Byte Cache</strong>
+          </div>
+          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Typed <code>*int</code> JSON fields, caching <code>QuoteOutput</code> structs</div>
+          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> Small unmarshal boxing preserves strict AC-04 error order; <code>[]byte</code> cache avoids 10M GC pointers at 1M orders.</div>
+        </div>
+
+        <div class="adr-card">
+          <div class="adr-head">
+            <span class="badge badge-emerald">ADR-12 &amp; 14</span>
+            <strong>Integer Money &amp; Dual-Path Tracing</strong>
+          </div>
+          <div class="adr-row"><span class="adr-lbl">Rejected:</span> <code>float64</code> surcharge math, <code>if trace</code> branches in hot path</div>
+          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> Separate <code>ProcessOrderWithTrace</code> keeps CLI pure &amp; fast; parity enforced by <code>trace_test.go</code> on all 22 worked examples.</div>
+        </div>
+      </div>
+
+      <!-- Section 2: Working with AI + Defects Caught + TDD -->
+      <div class="split-2col split-equal" style="margin-top:16px;">
+        <div class="panel map-panel">
+          <div class="insp-title" style="margin-bottom:4px;">Working with AI: Human-Led Co-Design &amp; Tiered Agents</div>
+          <div class="insp-sub" style="margin-bottom:14px;">How we steered AI, controlled cost, and verified every output (ADR-10)</div>
+
+          <div class="ai-split-grid">
+            <div class="ai-role-card">
+              <div class="ai-role-title accent-cyan">Human Architect (Johnny)</div>
+              <ul class="arch-list" style="margin-top:6px;">
+                <li>Drove architecture Q&amp;A: Go, pure pipeline, <code>BoardLookup[T]</code>, <code>dayBlock</code> invariants, and doc structure.</li>
+                <li>Enforced strict AC audit, TDD commit rhythm, and cost-efficient <strong>Gemini Flash</strong> subagent delegation.</li>
+              </ul>
+            </div>
+            <div class="ai-role-card">
+              <div class="ai-role-title accent-violet">AI Coordinator + Flash Workers</div>
+              <ul class="arch-list" style="margin-top:6px;">
+                <li>Parallel <strong>Gemini Flash</strong> workers for independent spec auditing (read-only) and AC-01..AC-10 test authoring.</li>
+                <li>Every AI change gated by <code>go test -race ./...</code>, <code>./test-examples.sh</code>, and <code>./test-scale.sh</code>.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="section-row" style="margin-top:14px; margin-bottom:8px;">
+            <span class="section-eyebrow">VERIFIED TDD COMMIT HISTORY (RED → GREEN → REFACTOR)</span>
+          </div>
+          <div class="tdd-timeline">
+            <div class="tdd-step">
+              <span class="tdd-pill tdd-red">RED</span>
+              <div><code class="mono">a02762b</code> <strong>AC &amp; Regression Tests First</strong> — Compiled cleanly vs HEAD and failed on partial-fill spillover, out-of-order dates, region casing, and <code>run.sh</code> relative path.</div>
+            </div>
+            <div class="tdd-step">
+              <span class="tdd-pill tdd-green">GREEN</span>
+              <div><code class="mono">70325a9</code> <strong>Engine Fixes</strong> — 64-day <code>dayBlock</code>, integer surcharge, normalized regions, zero-clock CLI, portable <code>run.sh</code> → 100% pass.</div>
+            </div>
+            <div class="tdd-step">
+              <span class="tdd-pill tdd-ref">REFACTOR</span>
+              <div><code class="mono">b7eac22</code> <strong>White-Box Checks &amp; ADRs</strong> — Added <code>dayBlock.maxRem</code> &amp; <code>DayAllowed</code> tests, ADRs 11–12, verified with <code>go test -race</code>.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel map-panel">
+          <div class="insp-title" style="margin-bottom:4px;">Real AI Mistakes Caught &amp; Fixed</div>
+          <div class="insp-sub" style="margin-bottom:14px;">Why automated tests &amp; code audits are mandatory with AI assistants</div>
+
+          <div class="defect-card">
+            <div class="defect-head">
+              <span class="badge badge-rose">Defect #1 · Caught by Unit Tests</span>
+              <strong>Vietnamese Prefix Regression (<code>"Xã An Xuân"</code>)</strong>
+            </div>
+            <p class="defect-body">A Flash worker initially mismatched multi-byte UTF-8 accented <code>"xã"</code> vs single-letter <code>"x"</code>, leaving <code>"xã an xuân"</code> unstripped. Caught by <code>normalize_test.go</code>; fixed by longest-prefix ordering + explicit boundary check.</p>
+          </div>
+
+          <div class="defect-card">
+            <div class="defect-head">
+              <span class="badge badge-rose">Defect #2 · Caught by AC Audit</span>
+              <strong><code>firstAvailable</code> Skipping Partial-Capacity Days</strong>
+            </div>
+            <p class="defect-body">The fast-forward frontier jumped past Day 1 (20 kg remaining) whenever 30 kg orders spilled onto Day 2 and filled Day 2 to 0 kg—causing a later 10 kg order to skip Day 1. Replaced with the exact 64-day <code>dayBlock</code> bitmask index (faster <em>and</em> 100% sound).</p>
+          </div>
+
+          <div class="section-row" style="margin-top:14px; margin-bottom:8px;">
+            <span class="section-eyebrow">10-MINUTE LIVE RULE CHANGE SEAMS</span>
+          </div>
+          <table class="hop-table">
+            <thead>
+              <tr><th>Likely Rule Change</th><th>Single-File Edit Seam</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Holiday / Sunday Blackout</td><td class="mono accent-emerald">Engine.SetDayAllowed(...)</td></tr>
+              <tr><td>New Vehicle Tier / Threshold</td><td class="mono accent-cyan">routing.go · DetermineVehicle</td></tr>
+              <tr><td>Promo Discount / Surcharge Cap</td><td class="mono accent-amber">pricing.go · CalculateSurcharge/Total</td></tr>
+              <tr><td>New Administrative Prefix</td><td class="mono accent-violet">normalize.go · prefixes[]</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </section>
   </main>
+
+  <!-- Floating Guided Presenter Mode Dock (Hidden until toggled) -->
+  <aside id="presenterDock" class="presenter-dock hidden" aria-label="Guided Presentation Controls">
+    <div class="presenter-dock-inner">
+      <div class="presenter-left">
+        <span id="presenterStepBadge" class="badge badge-cyan mono">Beat 1 / 7</span>
+        <div class="presenter-copy">
+          <div id="presenterTitle" class="presenter-title">Pre-Merger &amp; Normalization</div>
+          <div id="presenterCue" class="presenter-cue">Talking point…</div>
+        </div>
+      </div>
+      <div id="presenterDots" class="presenter-dots" role="tablist" aria-label="Presentation beats"></div>
+      <div class="presenter-controls">
+        <button type="button" id="btnPresenterPrev" class="btn btn-ghost btn-sm" title="Previous beat ([ or ←)">← Prev</button>
+        <button type="button" id="btnPresenterNext" class="btn btn-primary btn-sm" title="Next beat (] or →)">Next →</button>
+        <button type="button" id="btnPresenterClose" class="btn-icon" title="Exit Presenter Mode (P)" aria-label="Exit Presenter Mode">✕</button>
+      </div>
+    </div>
+  </aside>
 
   <!-- Slide-Over Custom Order Drawer -->
   <div id="orderDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Custom Order Builder">

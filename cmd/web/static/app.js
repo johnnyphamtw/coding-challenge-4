@@ -1,7 +1,54 @@
 (() => {
   'use strict';
 
-  const PAGES = ['pipeline', 'whatif', 'network', 'scale'];
+  const PAGES = ['pipeline', 'whatif', 'network', 'scale', 'design'];
+
+  const PRESENTER_BEATS = [
+    {
+      title: '1. Pre-Merger & Prefix Normalization',
+      cue: 'Show single NFC + prefix normalizer ("TP Hồ Chí Minh" / "Q.1" → LOCAL) and exact integer half-up rounding.',
+      page: 'pipeline',
+      presetId: 'order-0002',
+      stage: 2,
+    },
+    {
+      title: '2. Merger Day & Backward Compat (AC-06/07)',
+      cue: 'Legacy Bình Dương → HCM address after 2025-07-01 maps to SAME_PROVINCE (36k → 26k), identical to 2-tier order-0008.',
+      page: 'pipeline',
+      presetId: 'order-0007',
+      stage: 2,
+    },
+    {
+      title: '3. Dijkstra Indirect Beat (AC-10)',
+      cue: 'From 2025-09-01, memoized Dijkstra finds 2-hop 110km via Bình Dương beating the 120km direct road.',
+      page: 'network',
+      presetId: 'order-0020',
+      stage: 4,
+    },
+    {
+      title: '4. Cross-Merger Hub Rollover (AC-05/06)',
+      cue: 'Order 17 slips from 06-30 → 07-01: keeps pre-merger price while shifting from retired Bình Dương (20kg) to HCM (150kg).',
+      page: 'network',
+      presetId: 'order-0016 and 0017',
+      stage: 6,
+    },
+    {
+      title: '5. Live Rule Agility (What-If Lab)',
+      cue: 'Toggle Temporal Date Shift (06-30 vs 07-01 vs 09-08) or slide Diesel to 24,000 VND (15% cap) in dry-run mode.',
+      page: 'whatif',
+      presetId: 'order-0001',
+    },
+    {
+      title: '6. 1M Benchmark (5.10s) & 20M Scale',
+      cue: 'Run 50k–100k orders live on the exact CLI hot path (196k ops/s via 64-day dayBlock), then walk through the 20M Kafka hub-partition design.',
+      page: 'scale',
+    },
+    {
+      title: '7. Trade-Offs, Working with AI & TDD',
+      cue: 'Highlight ADR trade-offs, Gemini Flash subagents, 2 real AI bugs caught (Xã prefix & firstAvailable), Red→Green→Refactor commits, and live-change seams.',
+      page: 'design',
+    },
+  ];
 
   const state = {
     activePage: 'pipeline',
@@ -16,6 +63,8 @@
     whatIfResult: null,    // Dry-run sandbox result on What-If Lab
     selectedStage: 1,
     debounceTimer: null,
+    presenterOpen: false,
+    presenterIdx: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -129,6 +178,7 @@
     $('pageWhatIf').classList.toggle('hidden', page !== 'whatif');
     $('pageNetwork').classList.toggle('hidden', page !== 'network');
     $('pageScale').classList.toggle('hidden', page !== 'scale');
+    $('pageDesign').classList.toggle('hidden', page !== 'design');
 
     if (updateHash && window.location.hash !== `#${page}`) {
       history.replaceState(null, '', `#${page}`);
@@ -139,6 +189,65 @@
     } else if (page === 'network') {
       renderRoadMap();
       renderHubMonitor();
+    }
+  }
+
+  // --- Guided Presenter Mode ---
+  function renderPresenterDock() {
+    const dock = $('presenterDock');
+    const toggleBtn = $('btnPresenterToggle');
+    if (!dock) return;
+
+    dock.classList.toggle('hidden', !state.presenterOpen);
+    document.body.classList.toggle('presenter-active', state.presenterOpen);
+    if (toggleBtn) toggleBtn.classList.toggle('active', state.presenterOpen);
+    if (!state.presenterOpen) return;
+
+    const beat = PRESENTER_BEATS[state.presenterIdx];
+    $('presenterStepBadge').textContent = `Beat ${state.presenterIdx + 1} / ${PRESENTER_BEATS.length}`;
+    $('presenterTitle').textContent = beat.title;
+    $('presenterCue').textContent = beat.cue;
+    $('btnPresenterPrev').disabled = state.presenterIdx === 0;
+    $('btnPresenterNext').disabled = state.presenterIdx === PRESENTER_BEATS.length - 1;
+
+    const dots = $('presenterDots');
+    dots.innerHTML = PRESENTER_BEATS.map((b, i) => `
+      <button type="button" class="presenter-dot ${i === state.presenterIdx ? 'active' : ''}" data-beat-idx="${i}" title="${esc(b.title)}" aria-label="${esc(b.title)}"></button>
+    `).join('');
+    dots.querySelectorAll('.presenter-dot').forEach((btn) => {
+      btn.addEventListener('click', () => goToPresenterBeat(Number(btn.dataset.beatIdx)));
+    });
+  }
+
+  async function goToPresenterBeat(idx) {
+    if (idx < 0 || idx >= PRESENTER_BEATS.length) return;
+    state.presenterIdx = idx;
+    renderPresenterDock();
+
+    const beat = PRESENTER_BEATS[idx];
+    switchPage(beat.page);
+    if (beat.presetId && state.presets.some((p) => p.id === beat.presetId)) {
+      await runPreset(beat.presetId);
+      if (beat.stage) {
+        state.selectedStage = beat.stage;
+        renderPipelineGraph();
+        renderStageInspector();
+      }
+      if (beat.page === 'whatif') {
+        renderWhatIfView();
+      } else if (beat.page === 'network') {
+        renderRoadMap();
+        renderHubMonitor();
+      }
+    }
+  }
+
+  function togglePresenterMode(forceOpen) {
+    const next = typeof forceOpen === 'boolean' ? forceOpen : !state.presenterOpen;
+    state.presenterOpen = next;
+    renderPresenterDock();
+    if (next) {
+      goToPresenterBeat(state.presenterIdx);
     }
   }
 
@@ -286,7 +395,7 @@
       btn.addEventListener('click', () => switchPage(btn.dataset.page));
     });
 
-    // Keyboard shortcuts 1-4 for crisp live presentation switching
+    // Keyboard shortcuts 1-5, P (Presenter Mode), and [/] or arrows for crisp live presentation switching
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeOrderDrawer();
@@ -298,7 +407,22 @@
       else if (e.key === '2') switchPage('whatif');
       else if (e.key === '3') switchPage('network');
       else if (e.key === '4') switchPage('scale');
+      else if (e.key === '5') switchPage('design');
+      else if (e.key === 'p' || e.key === 'P') togglePresenterMode();
+      else if (state.presenterOpen && (e.key === ']' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        goToPresenterBeat(state.presenterIdx + 1);
+      } else if (state.presenterOpen && (e.key === '[' || e.key === 'ArrowLeft')) {
+        e.preventDefault();
+        goToPresenterBeat(state.presenterIdx - 1);
+      }
     });
+
+    // Presenter Mode buttons
+    $('btnPresenterToggle')?.addEventListener('click', () => togglePresenterMode());
+    $('btnPresenterClose')?.addEventListener('click', () => togglePresenterMode(false));
+    $('btnPresenterPrev')?.addEventListener('click', () => goToPresenterBeat(state.presenterIdx - 1));
+    $('btnPresenterNext')?.addEventListener('click', () => goToPresenterBeat(state.presenterIdx + 1));
 
     // Theme toggle
     $('btnThemeToggle')?.addEventListener('click', () => {

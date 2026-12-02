@@ -551,7 +551,7 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		nodes = append(nodes, GraphNode{
 			ID:           normProv,
 			Name:         display,
-			Region:       s.ds.Regions[normProv],
+			Region:       s.ds.DisplayName(s.ds.Regions[normProv]),
 			RegionZone:   c.zone,
 			Lat:          c.lat,
 			Lon:          c.lon,
@@ -629,7 +629,7 @@ func (s *Server) handleMetadata(w http.ResponseWriter, r *http.Request) {
 	for np := range s.ds.Provinces {
 		provinces = append(provinces, ProvItem{
 			Name:   s.ds.DisplayName(np),
-			Region: s.ds.Regions[np],
+			Region: s.ds.DisplayName(s.ds.Regions[np]),
 		})
 	}
 	sort.Slice(provinces, func(i, j int) bool { return provinces[i].Name < provinces[j].Name })
