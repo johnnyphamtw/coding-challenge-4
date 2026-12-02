@@ -164,9 +164,10 @@ func loadRegions(dir string, ds *DataStore) error {
 	}
 	for prov, region := range regionMap {
 		normProv := normalize.Name(prov)
-		ds.Regions[normProv] = region
+		normRegion := normalize.Name(region)
+		ds.Regions[normProv] = normRegion
 		ds.CanonicalNames[normProv] = prov
-		ds.CanonicalNames[normalize.Name(region)] = region
+		ds.CanonicalNames[normRegion] = region
 	}
 	return nil
 }

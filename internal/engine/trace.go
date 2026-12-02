@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -18,17 +17,17 @@ import (
 
 // RuleOverrides configures live "What-If" sandbox parameters without recompiling the engine.
 type RuleOverrides struct {
-	DateOverride          string   `json:"date_override,omitempty"`
-	PetrolPriceOverride   *int     `json:"petrol_price_override,omitempty"`
-	DieselPriceOverride   *int     `json:"diesel_price_override,omitempty"`
-	MotorbikeMaxKM        *int     `json:"motorbike_max_km,omitempty"`
-	ExtraDayKM            *int     `json:"extra_day_km,omitempty"`
-	StepSize              *int     `json:"step_size,omitempty"`
-	SurchargePctPerStep   *float64 `json:"surcharge_pct_per_step,omitempty"`
-	CapPercent            *float64 `json:"cap_percent,omitempty"`
-	HubCapacityOverrideKG *int     `json:"hub_capacity_override_kg,omitempty"`
-	BlockedHub            string   `json:"blocked_hub,omitempty"`
-	DryRun                bool     `json:"dry_run,omitempty"`
+	DateOverride          string `json:"date_override,omitempty"`
+	PetrolPriceOverride   *int   `json:"petrol_price_override,omitempty"`
+	DieselPriceOverride   *int   `json:"diesel_price_override,omitempty"`
+	MotorbikeMaxKM        *int   `json:"motorbike_max_km,omitempty"`
+	ExtraDayKM            *int   `json:"extra_day_km,omitempty"`
+	StepSize              *int   `json:"step_size,omitempty"`
+	SurchargePctPerStep   *int   `json:"surcharge_pct_per_step,omitempty"`
+	CapPercent            *int   `json:"cap_percent,omitempty"`
+	HubCapacityOverrideKG *int   `json:"hub_capacity_override_kg,omitempty"`
+	BlockedHub            string `json:"blocked_hub,omitempty"`
+	DryRun                bool   `json:"dry_run,omitempty"`
 }
 
 func (o *RuleOverrides) HasRuleChanges() bool {
@@ -71,10 +70,10 @@ func (o *RuleOverrides) Summary() []string {
 		list = append(list, fmt.Sprintf("Fuel Step → %d VND", *o.StepSize))
 	}
 	if o.SurchargePctPerStep != nil {
-		list = append(list, fmt.Sprintf("Step %% → %.1f%%", *o.SurchargePctPerStep))
+		list = append(list, fmt.Sprintf("Step %% → %d%%", *o.SurchargePctPerStep))
 	}
 	if o.CapPercent != nil {
-		list = append(list, fmt.Sprintf("Surcharge Cap → %.1f%%", *o.CapPercent))
+		list = append(list, fmt.Sprintf("Surcharge Cap → %d%%", *o.CapPercent))
 	}
 	if o.HubCapacityOverrideKG != nil {
 		list = append(list, fmt.Sprintf("Hub Cap → %d kg", *o.HubCapacityOverrideKG))
@@ -192,10 +191,10 @@ type PricingStageTrace struct {
 	RefPrice           int               `json:"ref_price"`
 	StepSize           int               `json:"step_size"`
 	Steps              int               `json:"steps"`
-	PctPerStep         float64           `json:"pct_per_step"`
-	RawPct             float64           `json:"raw_pct"`
-	AppliedPct         float64           `json:"applied_pct"`
-	CapPercent         float64           `json:"cap_percent"`
+	PctPerStep         int               `json:"pct_per_step"`
+	RawPct             int               `json:"raw_pct"`
+	AppliedPct         int               `json:"applied_pct"`
+	CapPercent         int               `json:"cap_percent"`
 	Capped             bool              `json:"capped"`
 	Surcharge          int               `json:"surcharge"`
 	SurchargeFormula   string            `json:"surcharge_formula"`
@@ -394,12 +393,13 @@ func (e *Engine) ProcessOrderWithTrace(raw *models.RawOrder, overrides *RuleOver
 	trace.Stage3.Status = "passed"
 	trace.Stage3.Lane = string(lane)
 	trace.Stage3.DistanceRuleActive = distanceActive
+	roadsDateStr := e.ds.RoadsDate.Format("2006-01-02")
 	if distanceActive {
-		trace.Stage3.PolicyMode = "Distance-Based Routing Active (>= 2025-09-01)"
+		trace.Stage3.PolicyMode = fmt.Sprintf("Distance-Based Routing Active (>= %s)", roadsDateStr)
 	} else {
-		trace.Stage3.PolicyMode = "Lane-Based Vehicle Policy (< 2025-09-01)"
+		trace.Stage3.PolicyMode = fmt.Sprintf("Lane-Based Vehicle Policy (< %s)", roadsDateStr)
 	}
-	trace.Stage3.ComparisonRule = describeLaneRule(fromResolved, toResolved, lane, postMerger)
+	trace.Stage3.ComparisonRule = describeLaneRule(e.ds, fromResolved, toResolved, lane, postMerger)
 
 	// Stage 4: Routing & Vehicle Selection
 	motorbikeMaxKM := e.ds.DistanceConfig.MotorbikeMaxKM
@@ -559,7 +559,7 @@ func (e *Engine) ProcessOrderWithTrace(raw *models.RawOrder, overrides *RuleOver
 	if fuelPrice > refPrice && stepSize > 0 {
 		steps = (fuelPrice - refPrice) / stepSize
 	}
-	rawPct := float64(steps) * pctPerStep
+	rawPct := steps * pctPerStep
 	appliedPct := rawPct
 	capped := false
 	if appliedPct > capPct {
@@ -574,7 +574,7 @@ func (e *Engine) ProcessOrderWithTrace(raw *models.RawOrder, overrides *RuleOver
 	if extraBlocks > 0 {
 		baseFormula = fmt.Sprintf("%d + %d × %d = %d VND", laneConfig.FirstBlock, extraBlocks, laneConfig.PerExtraBlock, baseFee)
 	}
-	surchargeFormula := fmt.Sprintf("floor(%d × %.1f%%) = %d VND", baseFee, appliedPct, surcharge)
+	surchargeFormula := fmt.Sprintf("floor(%d × %d%%) = %d VND", baseFee, appliedPct, surcharge)
 	totalFormula := fmt.Sprintf("round_half_up_1000(%d + %d = %d) = %d VND", baseFee, surcharge, rawTotal, total)
 
 	volExpr := "No dimensions provided"
@@ -642,7 +642,7 @@ func (e *Engine) ProcessOrderWithTrace(raw *models.RawOrder, overrides *RuleOver
 				Step:        3,
 				Name:        "Fuel Surcharge (Floor) & Final Total (Half-Up 1,000)",
 				Rule:        "surcharge = floor(base × pct%), total = round_half_up_1000(base + surcharge)",
-				RawExpr:     fmt.Sprintf("floor(%.2f) = %d; %d + %d = %d (rem %d)", float64(baseFee)*appliedPct/100.0, surcharge, baseFee, surcharge, rawTotal, rawTotal%1000),
+				RawExpr:     fmt.Sprintf("floor(%d × %d / 100) = %d; %d + %d = %d (rem %d)", baseFee, appliedPct, surcharge, baseFee, surcharge, rawTotal, rawTotal%1000),
 				ResultValue: fmt.Sprintf("%d VND (Δ %+d)", total, total-rawTotal),
 				Applied:     true,
 			},
@@ -800,19 +800,19 @@ func (e *Engine) validateWithTrace(raw *models.RawOrder, overrides *RuleOverride
 			Code:   string(models.ReasonMissingDistrict),
 			Label:  "District Required (Pre-Merger)",
 			Status: "passed",
-			Detail: "Both addresses supply district (required before 2025-07-01)",
+			Detail: fmt.Sprintf("Both addresses supply district (required before %s)", e.ds.MergerDate.Format("2006-01-02")),
 		})
 	} else {
 		checks = append(checks, ValidationCheck{
 			Code:   string(models.ReasonMissingDistrict),
 			Label:  "District Required (Pre-Merger)",
 			Status: "skipped",
-			Detail: "Post-merger (>= 2025-07-01): district is optional (2-tier model)",
+			Detail: fmt.Sprintf("Post-merger (>= %s): district is optional (2-tier model)", e.ds.MergerDate.Format("2006-01-02")),
 		})
 	}
 
 	// 4. BAD_WEIGHT
-	if !isPositiveWhole(raw.WeightG) {
+	if !pricing.IsPositiveWholeNumber(raw.WeightG) {
 		r := models.ReasonBadWeight
 		checks = append(checks, ValidationCheck{
 			Code:   string(r),
@@ -831,7 +831,7 @@ func (e *Engine) validateWithTrace(raw *models.RawOrder, overrides *RuleOverride
 
 	// 5. BAD_DIMENSIONS
 	hasAny := raw.LengthCM != nil || raw.WidthCM != nil || raw.HeightCM != nil
-	allValid := isPositiveWhole(raw.LengthCM) && isPositiveWhole(raw.WidthCM) && isPositiveWhole(raw.HeightCM)
+	allValid := pricing.IsPositiveWholeNumber(raw.LengthCM) && pricing.IsPositiveWholeNumber(raw.WidthCM) && pricing.IsPositiveWholeNumber(raw.HeightCM)
 	if hasAny && !allValid {
 		r := models.ReasonBadDimensions
 		checks = append(checks, ValidationCheck{
@@ -854,25 +854,6 @@ func (e *Engine) validateWithTrace(raw *models.RawOrder, overrides *RuleOverride
 	})
 
 	return checks, nil
-}
-
-func isPositiveWhole(v interface{}) bool {
-	if v == nil {
-		return false
-	}
-	switch val := v.(type) {
-	case float64:
-		return val > 0 && val == math.Floor(val)
-	case int:
-		return val > 0
-	case int64:
-		return val > 0
-	case json.Number:
-		f, err := val.Float64()
-		return err == nil && f > 0 && f == math.Floor(f)
-	default:
-		return false
-	}
 }
 
 func (e *Engine) resolveOneAddressTraced(addr *models.RawAddress, postMerger bool) (
@@ -915,7 +896,7 @@ func (e *Engine) resolveOneAddressTraced(addr *models.RawAddress, postMerger boo
 		detail.ResolvedProvince = e.ds.DisplayName(normProv)
 		detail.ResolvedDistrict = distStr
 		detail.ResolvedWard = wardStr
-		detail.Region = region
+		detail.Region = e.ds.DisplayName(region)
 		detail.Depot = e.ds.DisplayName(normProv)
 		return &models.ResolvedAddress{
 			Province: province,
@@ -926,7 +907,7 @@ func (e *Engine) resolveOneAddressTraced(addr *models.RawAddress, postMerger boo
 		}, detail, nil
 	}
 
-	hasDistrict := district != nil && *district != ""
+	hasDistrict := district != nil && strings.TrimSpace(*district) != ""
 	if hasDistrict {
 		key := normProv + "|" + normDist + "|" + normWard
 		detail.InputFormat = "old_format_with_district"
@@ -943,7 +924,7 @@ func (e *Engine) resolveOneAddressTraced(addr *models.RawAddress, postMerger boo
 		detail.ResolvedProvince = newAddr.Province
 		detail.ResolvedDistrict = "" // dropped in 2-tier model
 		detail.ResolvedWard = newAddr.Ward
-		detail.Region = region
+		detail.Region = e.ds.DisplayName(region)
 		detail.Depot = e.ds.DisplayName(normProv)
 		return &models.ResolvedAddress{
 			Province: newAddr.Province,
@@ -968,7 +949,7 @@ func (e *Engine) resolveOneAddressTraced(addr *models.RawAddress, postMerger boo
 	detail.ResolvedProvince = e.ds.DisplayName(normProv)
 	detail.ResolvedDistrict = ""
 	detail.ResolvedWard = wardStr
-	detail.Region = region
+	detail.Region = e.ds.DisplayName(region)
 	detail.Depot = oldProv
 	return &models.ResolvedAddress{
 		Province: province,
@@ -979,7 +960,7 @@ func (e *Engine) resolveOneAddressTraced(addr *models.RawAddress, postMerger boo
 	}, detail, nil
 }
 
-func describeLaneRule(from, to *models.ResolvedAddress, lane models.Lane, postMerger bool) string {
+func describeLaneRule(ds *data.DataStore, from, to *models.ResolvedAddress, lane models.Lane, postMerger bool) string {
 	switch lane {
 	case models.LaneLocal:
 		if postMerger {
@@ -992,8 +973,8 @@ func describeLaneRule(from, to *models.ResolvedAddress, lane models.Lane, postMe
 		}
 		return fmt.Sprintf("Same Province (%s), Different Districts (%s ≠ %s)", from.Province, from.District, to.District)
 	case models.LaneSameRegion:
-		return fmt.Sprintf("Different Provinces (%s → %s), Same Region (%s)", from.Province, to.Province, from.Region)
+		return fmt.Sprintf("Different Provinces (%s → %s), Same Region (%s)", from.Province, to.Province, ds.DisplayName(from.Region))
 	default:
-		return fmt.Sprintf("Different Regions (%s → %s)", from.Region, to.Region)
+		return fmt.Sprintf("Different Regions (%s → %s)", ds.DisplayName(from.Region), ds.DisplayName(to.Region))
 	}
 }

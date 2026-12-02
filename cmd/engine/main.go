@@ -2,9 +2,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"os"
-	"time"
 
 	"mini-delivery/internal/data"
 	"mini-delivery/internal/engine"
@@ -31,29 +31,18 @@ func main() {
 	writer := bufio.NewWriterSize(os.Stdout, 256*1024)
 	defer writer.Flush()
 
-	count := 0
-	startTime := time.Now()
-
 	for scanner.Scan() {
-		result := eng.ProcessOrder(scanner.Bytes())
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		result := eng.ProcessOrder(line)
 		writer.Write(result)
 		writer.WriteByte('\n')
-
-		count++
-		if count%100000 == 0 {
-			elapsed := time.Since(startTime).Seconds()
-			rate := float64(count) / elapsed
-			fmt.Fprintf(os.Stderr, "[Engine] Processed %d orders in %.1fs (%.0f orders/sec)\n", count, elapsed, rate)
-		}
 	}
 
 	if err := scanner.Err(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error reading input: %v\n", err)
 		os.Exit(1)
-	}
-
-	if count >= 100000 {
-		totalElapsed := time.Since(startTime).Seconds()
-		fmt.Fprintf(os.Stderr, "[Engine] Completed %d orders in %.2fs (%.0f orders/sec)\n", count, totalElapsed, float64(count)/totalElapsed)
 	}
 }

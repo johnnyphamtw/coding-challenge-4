@@ -66,11 +66,11 @@ type LaneConfig struct {
 
 // FuelSurchargeConfig holds surcharge calculation parameters
 type FuelSurchargeConfig struct {
-	PetrolReference        int     `json:"petrol_reference"`
-	DieselReference        int     `json:"diesel_reference"`
-	SurchargePercentPerStep float64 `json:"surcharge_percent_per_step"`
-	CapPercent             float64 `json:"cap_percent"`
-	StepSize               int     `json:"step_size"`
+	PetrolReference         int `json:"petrol_reference"`
+	DieselReference         int `json:"diesel_reference"`
+	SurchargePercentPerStep int `json:"surcharge_percent_per_step"`
+	CapPercent              int `json:"cap_percent"`
+	StepSize                int `json:"step_size"`
 }
 
 // FeesConfig holds all fee-related configuration

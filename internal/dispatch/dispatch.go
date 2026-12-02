@@ -2,7 +2,6 @@ package dispatch
 
 import (
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -11,17 +10,37 @@ import (
 	"mini-delivery/internal/normalize"
 )
 
+const blockFullMask = ^uint64(0)
+
+// dayBlock stores remaining capacity (in grams) for a contiguous 64-day window
+// [blockID*64, blockID*64 + 63]. When all 64 bits of touched are set, maxRem
+// equals the exact maximum remaining capacity across all 64 days, allowing safe
+// O(1) skipping of saturated 64-day blocks without ever skipping an earlier day
+// that still has partial capacity.
+type dayBlock struct {
+	touched uint64
+	rems    [64]int
+	maxRem  int
+}
+
+type hubCalendar struct {
+	blocks map[int]*dayBlock // blockID (= dayNum >> 6) -> 64-day block
+}
+
+// DayPredicate optionally restricts which pickup days are open for a hub
+// (e.g., holiday or weekend blackouts). Nil means every day is open.
+type DayPredicate func(normHub string, day time.Time) bool
+
 type HubState struct {
 	mu             sync.Mutex
-	remaining      map[string]int       // key: "normHub|YYYY-MM-DD" -> remaining grams
-	firstAvailable map[string]time.Time // normHub -> earliest date that may have capacity > 0
+	calendars      map[string]*hubCalendar // normHub -> calendar
 	capacityLookup *data.BoardLookup[models.HubCapacity]
+	DayAllowed     DayPredicate // optional adaptability hook; nil = all days open
 }
 
 func NewHubState(capacityLookup *data.BoardLookup[models.HubCapacity]) *HubState {
 	return &HubState{
-		remaining:      make(map[string]int),
-		firstAvailable: make(map[string]time.Time),
+		calendars:      make(map[string]*hubCalendar),
 		capacityLookup: capacityLookup,
 	}
 }
@@ -29,6 +48,14 @@ func NewHubState(capacityLookup *data.BoardLookup[models.HubCapacity]) *HubState
 type DispatchResult struct {
 	PickupDate   time.Time
 	PromisedDate time.Time
+}
+
+func dayNum(t time.Time) int {
+	return int(t.UTC().Unix() / 86400)
+}
+
+func dayTime(d int) time.Time {
+	return time.Unix(int64(d)*86400, 0).UTC()
 }
 
 func (hs *HubState) getCapacity(normHub string, date time.Time) int {
@@ -39,54 +66,70 @@ func (hs *HubState) getCapacity(normHub string, date time.Time) int {
 	return board.Hubs[normHub]
 }
 
-func (hs *HubState) getRemaining(normHub string, date time.Time) int {
-	key := normHub + "|" + date.Format("2006-01-02")
-	if rem, ok := hs.remaining[key]; ok {
-		return rem
+func (hs *HubState) getRemaining(normHub string, d int) int {
+	if cal := hs.calendars[normHub]; cal != nil {
+		if blk, ok := cal.blocks[d>>6]; ok {
+			idx := uint(d & 63)
+			if (blk.touched & (uint64(1) << idx)) != 0 {
+				return blk.rems[idx]
+			}
+		}
 	}
-	cap := hs.getCapacity(normHub, date)
-	hs.remaining[key] = cap
-	return cap
+	return hs.getCapacity(normHub, dayTime(d))
 }
 
-func (hs *HubState) deduct(normHub string, date time.Time, amount int) {
-	key := normHub + "|" + date.Format("2006-01-02")
-	rem := hs.getRemaining(normHub, date)
-	newRem := rem - amount
-	hs.remaining[key] = newRem
+func (hs *HubState) deduct(normHub string, d int, amount int) {
+	cal := hs.calendars[normHub]
+	if cal == nil {
+		cal = &hubCalendar{blocks: make(map[int]*dayBlock)}
+		hs.calendars[normHub] = cal
+	}
+	blkID := d >> 6
+	blk := cal.blocks[blkID]
+	if blk == nil {
+		blk = &dayBlock{}
+		cal.blocks[blkID] = blk
+	}
+	idx := uint(d & 63)
+	bit := uint64(1) << idx
+	wasFullBlock := blk.touched == blockFullMask
 
-	// If this day is completely full (0 remaining) and matches firstAvailable, advance it
-	if newRem <= 0 {
-		firstAvail, ok := hs.firstAvailable[normHub]
-		if !ok || !firstAvail.After(date) {
-			nextDay := date.AddDate(0, 0, 1)
-			for {
-				nextKey := normHub + "|" + nextDay.Format("2006-01-02")
-				if r, exists := hs.remaining[nextKey]; exists && r <= 0 {
-					nextDay = nextDay.AddDate(0, 0, 1)
-				} else {
-					break
+	var oldRem int
+	if (blk.touched & bit) != 0 {
+		oldRem = blk.rems[idx]
+	} else {
+		oldRem = hs.getCapacity(normHub, dayTime(d))
+		blk.touched |= bit
+	}
+
+	newRem := oldRem - amount
+	blk.rems[idx] = newRem
+
+	if blk.touched == blockFullMask {
+		if !wasFullBlock || oldRem == blk.maxRem {
+			m := blk.rems[0]
+			for i := 1; i < 64; i++ {
+				if blk.rems[i] > m {
+					m = blk.rems[i]
 				}
 			}
-			hs.firstAvailable[normHub] = nextDay
+			blk.maxRem = m
 		}
 	}
 }
 
-func resolveHub(vehicle models.Vehicle, originProvince, originRegion, originalProvince string, candidateDay time.Time, ds *data.DataStore) string {
+func resolveHubPair(vehicle models.Vehicle, originProvince, originRegion, originalProvince string, ds *data.DataStore) (normPreHub, normPostHub string) {
 	if vehicle == models.VehicleTruck {
-		return originRegion
+		r := normalize.Name(originRegion)
+		return r, r
 	}
-	// Motorbike
-	if candidateDay.Before(ds.MergerDate) {
-		return originalProvince
+	normPre := normalize.Name(originalProvince)
+	if ds.Mapping != nil {
+		if normNew, ok := ds.Mapping.OldToNewProv[normPre]; ok {
+			return normPre, normNew
+		}
 	}
-	// Post-merger candidate day: check O(1) map first
-	normOld := normalize.Name(originalProvince)
-	if normNew, ok := ds.Mapping.OldToNewProv[normOld]; ok {
-		return normNew
-	}
-	return originProvince
+	return normPre, normalize.Name(originProvince)
 }
 
 func Dispatch(
@@ -104,39 +147,61 @@ func Dispatch(
 	hubState.mu.Lock()
 	defer hubState.mu.Unlock()
 
-	// 1. Check daily capacity of the origin hub on orderDate
-	orderHub := resolveHub(vehicle, originProvince, originRegion, originalProvince, orderDate, ds)
-	normOrderHub := normalize.Name(orderHub)
+	orderDay := dayNum(orderDate)
+	mergerDay := dayNum(ds.MergerDate)
+	normPreHub, normPostHub := resolveHubPair(vehicle, originProvince, originRegion, originalProvince, ds)
+
+	// 1. Check daily capacity of the origin hub on orderDate (TOO_HEAVY is the last check)
+	normOrderHub := normPostHub
+	if orderDay < mergerDay {
+		normOrderHub = normPreHub
+	}
 	dailyCap := hubState.getCapacity(normOrderHub, orderDate)
 	if dailyCap == 0 || chargeableG > dailyCap {
 		reason := models.ReasonTooHeavy
 		return nil, &reason
 	}
 
-	// 2. Search for earliest candidate pickup day
-	candidateDay := orderDate
+	// 2. Search for earliest candidate pickup day >= orderDate
+	d := orderDay
 	for {
-		dayHub := resolveHub(vehicle, originProvince, originRegion, originalProvince, candidateDay, ds)
-		normDayHub := normalize.Name(dayHub)
+		normDayHub := normPostHub
+		if d < mergerDay {
+			normDayHub = normPreHub
+		}
 
-		// Fast-forward candidateDay if this hub's earlier days are completely full
-		if firstAvail, ok := hubState.firstAvailable[normDayHub]; ok && candidateDay.Before(firstAvail) {
-			candidateDay = firstAvail
-			// Re-resolve hub in case advancing date crossed merger boundary
+		// Safe O(1) block skip: only when all 64 days in the block are touched AND maxRem < chargeableG.
+		if cal := hubState.calendars[normDayHub]; cal != nil {
+			blkID := d >> 6
+			if blk, ok := cal.blocks[blkID]; ok && blk.touched == blockFullMask && blk.maxRem < chargeableG {
+				nextD := (blkID + 1) << 6
+				if vehicle == models.VehicleMotorbike && d < mergerDay && nextD > mergerDay {
+					nextD = mergerDay
+				}
+				if nextD > d {
+					d = nextD
+					continue
+				}
+			}
+		}
+
+		dayT := dayTime(d)
+		if hubState.DayAllowed != nil && !hubState.DayAllowed(normDayHub, dayT) {
+			d++
 			continue
 		}
 
-		rem := hubState.getRemaining(normDayHub, candidateDay)
+		rem := hubState.getRemaining(normDayHub, d)
 		if rem >= chargeableG {
-			hubState.deduct(normDayHub, candidateDay, chargeableG)
-			pickupDate := candidateDay
+			hubState.deduct(normDayHub, d, chargeableG)
+			pickupDate := dayT
 			promisedDate := pickupDate.AddDate(0, 0, transitDays+extraDays)
 			return &DispatchResult{
 				PickupDate:   pickupDate,
 				PromisedDate: promisedDate,
 			}, nil
 		}
-		candidateDay = candidateDay.AddDate(0, 0, 1)
+		d++
 	}
 }
 
@@ -190,27 +255,27 @@ func (hs *HubState) Clone() *HubState {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 
-	remCopy := make(map[string]int, len(hs.remaining))
-	for k, v := range hs.remaining {
-		remCopy[k] = v
-	}
-	faCopy := make(map[string]time.Time, len(hs.firstAvailable))
-	for k, v := range hs.firstAvailable {
-		faCopy[k] = v
+	calCopy := make(map[string]*hubCalendar, len(hs.calendars))
+	for hub, cal := range hs.calendars {
+		blkCopy := make(map[int]*dayBlock, len(cal.blocks))
+		for id, blk := range cal.blocks {
+			b := *blk
+			blkCopy[id] = &b
+		}
+		calCopy[hub] = &hubCalendar{blocks: blkCopy}
 	}
 	return &HubState{
-		remaining:      remCopy,
-		firstAvailable: faCopy,
+		calendars:      calCopy,
 		capacityLookup: hs.capacityLookup,
+		DayAllowed:     hs.DayAllowed,
 	}
 }
 
-// Reset clears all allocated capacity and fast-forward pointers.
+// Reset clears all allocated capacity.
 func (hs *HubState) Reset() {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
-	hs.remaining = make(map[string]int)
-	hs.firstAvailable = make(map[string]time.Time)
+	hs.calendars = make(map[string]*hubCalendar)
 }
 
 // Snapshots returns sorted hub-day utilization records for all touched hub-days.
@@ -218,40 +283,36 @@ func (hs *HubState) Snapshots(ds *data.DataStore) []HubDaySnapshot {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 
-	out := make([]HubDaySnapshot, 0, len(hs.remaining))
-	for key, rem := range hs.remaining {
-		parts := strings.SplitN(key, "|", 2)
-		if len(parts) != 2 {
-			continue
+	var out []HubDaySnapshot
+	for normHub, cal := range hs.calendars {
+		for blkID, blk := range cal.blocks {
+			base := blkID << 6
+			for i := 0; i < 64; i++ {
+				if (blk.touched & (uint64(1) << uint(i))) == 0 {
+					continue
+				}
+				d := dayTime(base + i)
+				rem := blk.rems[i]
+				capG := hs.getCapacity(normHub, d)
+				usedG := capG - rem
+				if usedG < 0 {
+					usedG = 0
+				}
+				pct := 0.0
+				if capG > 0 {
+					pct = float64(usedG) * 100.0 / float64(capG)
+				}
+				out = append(out, HubDaySnapshot{
+					Hub:        ds.DisplayName(normHub),
+					NormHub:    normHub,
+					Date:       d.Format("2006-01-02"),
+					DailyCapG:  capG,
+					UsedG:      usedG,
+					RemainingG: rem,
+					UtilPct:    pct,
+				})
+			}
 		}
-		normHub, dateStr := parts[0], parts[1]
-		d, err := time.Parse("2006-01-02", dateStr)
-		if err != nil {
-			continue
-		}
-		capG := hs.getCapacity(normHub, d)
-		usedG := capG - rem
-		if usedG < 0 {
-			usedG = 0
-		}
-		pct := 0.0
-		if capG > 0 {
-			pct = float64(usedG) * 100.0 / float64(capG)
-		}
-		faStr := ""
-		if fa, ok := hs.firstAvailable[normHub]; ok {
-			faStr = fa.Format("2006-01-02")
-		}
-		out = append(out, HubDaySnapshot{
-			Hub:                ds.DisplayName(normHub),
-			NormHub:            normHub,
-			Date:               dateStr,
-			DailyCapG:          capG,
-			UsedG:              usedG,
-			RemainingG:         rem,
-			UtilPct:            pct,
-			FirstAvailableDate: faStr,
-		})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Date != out[j].Date {
@@ -274,17 +335,21 @@ func (hs *HubState) effectiveCapacity(normHub string, date time.Time, ov *HubOve
 	return hs.getCapacity(normHub, date)
 }
 
-func (hs *HubState) effectiveRemaining(normHub string, date time.Time, ov *HubOverride) int {
+func (hs *HubState) effectiveRemaining(normHub string, d int, ov *HubOverride) int {
+	date := dayTime(d)
 	capG := hs.effectiveCapacity(normHub, date, ov)
 	if ov != nil && (ov.CapacityOverrideG != nil || (ov.BlockedHub != "" && normalize.Name(ov.BlockedHub) == normHub)) {
-		// In override mode, compute remaining relative to overridden capacity minus already used grams
 		baseCap := hs.getCapacity(normHub, date)
-		key := normHub + "|" + date.Format("2006-01-02")
 		used := 0
-		if existingRem, ok := hs.remaining[key]; ok {
-			used = baseCap - existingRem
-			if used < 0 {
-				used = 0
+		if cal := hs.calendars[normHub]; cal != nil {
+			if blk, ok := cal.blocks[d>>6]; ok {
+				idx := uint(d & 63)
+				if (blk.touched & (uint64(1) << idx)) != 0 {
+					used = baseCap - blk.rems[idx]
+					if used < 0 {
+						used = 0
+					}
+				}
 			}
 		}
 		rem := capG - used
@@ -293,7 +358,7 @@ func (hs *HubState) effectiveRemaining(normHub string, date time.Time, ov *HubOv
 		}
 		return rem
 	}
-	return hs.getRemaining(normHub, date)
+	return hs.getRemaining(normHub, d)
 }
 
 // DispatchTraced performs the exact same dispatch algorithm as Dispatch,
@@ -314,8 +379,14 @@ func DispatchTraced(
 	hubState.mu.Lock()
 	defer hubState.mu.Unlock()
 
-	orderHub := resolveHub(vehicle, originProvince, originRegion, originalProvince, orderDate, ds)
-	normOrderHub := normalize.Name(orderHub)
+	orderDay := dayNum(orderDate)
+	mergerDay := dayNum(ds.MergerDate)
+	normPreHub, normPostHub := resolveHubPair(vehicle, originProvince, originRegion, originalProvince, ds)
+
+	normOrderHub := normPostHub
+	if orderDay < mergerDay {
+		normOrderHub = normPreHub
+	}
 	dailyCap := hubState.effectiveCapacity(normOrderHub, orderDate, ov)
 
 	traceRes := &DispatchTraceResult{
@@ -331,12 +402,13 @@ func DispatchTraced(
 		}
 		traceRes.FinalHub = traceRes.OrderHub
 		traceRes.FinalHubDailyCapG = dailyCap
+		rem := hubState.effectiveRemaining(normOrderHub, orderDay, ov)
 		traceRes.CheckedDays = append(traceRes.CheckedDays, DayCheck{
 			Date:             orderDate.Format("2006-01-02"),
 			Hub:              ds.DisplayName(normOrderHub),
 			DailyCapG:        dailyCap,
-			RemainingBeforeG: hubState.effectiveRemaining(normOrderHub, orderDate, ov),
-			RemainingAfterG:  hubState.effectiveRemaining(normOrderHub, orderDate, ov),
+			RemainingBeforeG: rem,
+			RemainingAfterG:  rem,
 			Selected:         false,
 			Note:             note,
 		})
@@ -344,47 +416,74 @@ func DispatchTraced(
 	}
 
 	hasCapOverride := ov != nil && (ov.CapacityOverrideG != nil || ov.BlockedHub != "")
-	candidateDay := orderDate
+	d := orderDay
 	for steps := 0; steps < 365; steps++ {
-		dayHub := resolveHub(vehicle, originProvince, originRegion, originalProvince, candidateDay, ds)
-		normDayHub := normalize.Name(dayHub)
+		normDayHub := normPostHub
+		if d < mergerDay {
+			normDayHub = normPreHub
+		}
+		dayT := dayTime(d)
 		dispHub := ds.DisplayName(normDayHub)
 
 		if !hasCapOverride {
-			if firstAvail, ok := hubState.firstAvailable[normDayHub]; ok && candidateDay.Before(firstAvail) {
-				traceRes.FastForwardUsed = true
-				traceRes.FastForwardTo = firstAvail.Format("2006-01-02")
-				traceRes.CheckedDays = append(traceRes.CheckedDays, DayCheck{
-					Date:          candidateDay.Format("2006-01-02"),
-					Hub:           dispHub,
-					DailyCapG:     hubState.effectiveCapacity(normDayHub, candidateDay, ov),
-					FastForwarded: true,
-					Note:          "O(1) fast-forward via firstAvailable frontier to " + firstAvail.Format("2006-01-02"),
-				})
-				candidateDay = firstAvail
-				continue
+			if cal := hubState.calendars[normDayHub]; cal != nil {
+				blkID := d >> 6
+				if blk, ok := cal.blocks[blkID]; ok && blk.touched == blockFullMask && blk.maxRem < chargeableG {
+					nextD := (blkID + 1) << 6
+					if vehicle == models.VehicleMotorbike && d < mergerDay && nextD > mergerDay {
+						nextD = mergerDay
+					}
+					if nextD > d {
+						nextT := dayTime(nextD)
+						traceRes.FastForwardUsed = true
+						traceRes.FastForwardTo = nextT.Format("2006-01-02")
+						traceRes.CheckedDays = append(traceRes.CheckedDays, DayCheck{
+							Date:          dayT.Format("2006-01-02"),
+							Hub:           dispHub,
+							DailyCapG:     hubState.effectiveCapacity(normDayHub, dayT, ov),
+							FastForwarded: true,
+							Note:          "O(1) 64-day block fast-forward to " + nextT.Format("2006-01-02"),
+						})
+						d = nextD
+						continue
+					}
+				}
 			}
 		}
 
-		dayCap := hubState.effectiveCapacity(normDayHub, candidateDay, ov)
-		rem := hubState.effectiveRemaining(normDayHub, candidateDay, ov)
+		if hubState.DayAllowed != nil && !hubState.DayAllowed(normDayHub, dayT) {
+			traceRes.CheckedDays = append(traceRes.CheckedDays, DayCheck{
+				Date:             dayT.Format("2006-01-02"),
+				Hub:              dispHub,
+				DailyCapG:        hubState.effectiveCapacity(normDayHub, dayT, ov),
+				RemainingBeforeG: hubState.effectiveRemaining(normDayHub, d, ov),
+				RemainingAfterG:  hubState.effectiveRemaining(normDayHub, d, ov),
+				Selected:         false,
+				Note:             "Hub closed by day policy — rolling over to next day",
+			})
+			d++
+			continue
+		}
+
+		dayCap := hubState.effectiveCapacity(normDayHub, dayT, ov)
+		rem := hubState.effectiveRemaining(normDayHub, d, ov)
 		if rem >= chargeableG {
 			if !hasCapOverride {
-				hubState.deduct(normDayHub, candidateDay, chargeableG)
+				hubState.deduct(normDayHub, d, chargeableG)
 			}
 			remAfter := rem - chargeableG
-			pickupDate := candidateDay
+			pickupDate := dayT
 			promisedDate := pickupDate.AddDate(0, 0, transitDays+extraDays)
 
 			note := "Reserved capacity slot"
 			if normDayHub != normOrderHub {
 				note = "Hub shifted across Merger Day (" + ds.DisplayName(normOrderHub) + " → " + dispHub + ") & reserved slot"
-			} else if !candidateDay.Equal(orderDate) {
+			} else if d != orderDay {
 				note = "Rolled over to next available day & reserved slot"
 			}
 
 			traceRes.CheckedDays = append(traceRes.CheckedDays, DayCheck{
-				Date:             candidateDay.Format("2006-01-02"),
+				Date:             dayT.Format("2006-01-02"),
 				Hub:              dispHub,
 				DailyCapG:        dayCap,
 				RemainingBeforeG: rem,
@@ -400,12 +499,12 @@ func DispatchTraced(
 			traceRes.RemainingBeforeG = rem
 			traceRes.RemainingAfterG = remAfter
 			traceRes.HubShiftedAcrossMerger = normDayHub != normOrderHub
-			traceRes.RolloverDays = int(pickupDate.Sub(orderDate).Hours() / 24)
+			traceRes.RolloverDays = d - orderDay
 			return traceRes, nil
 		}
 
 		traceRes.CheckedDays = append(traceRes.CheckedDays, DayCheck{
-			Date:             candidateDay.Format("2006-01-02"),
+			Date:             dayT.Format("2006-01-02"),
 			Hub:              dispHub,
 			DailyCapG:        dayCap,
 			RemainingBeforeG: rem,
@@ -413,7 +512,7 @@ func DispatchTraced(
 			Selected:         false,
 			Note:             "Insufficient remaining capacity — rolling over to next day",
 		})
-		candidateDay = candidateDay.AddDate(0, 0, 1)
+		d++
 	}
 
 	reason := models.ReasonTooHeavy

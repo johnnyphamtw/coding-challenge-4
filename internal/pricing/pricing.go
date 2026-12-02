@@ -46,16 +46,16 @@ func ValidateOrder(raw *models.RawOrder, ds *data.DataStore) *models.RejectionRe
 	}
 
 	// 4. BAD_WEIGHT
-	if !isPositiveWholeNumber(raw.WeightG) {
+	if !IsPositiveWholeNumber(raw.WeightG) {
 		r := models.ReasonBadWeight
 		return &r
 	}
 
 	// 5. BAD_DIMENSIONS
 	hasAny := raw.LengthCM != nil || raw.WidthCM != nil || raw.HeightCM != nil
-	allValid := isPositiveWholeNumber(raw.LengthCM) &&
-		isPositiveWholeNumber(raw.WidthCM) &&
-		isPositiveWholeNumber(raw.HeightCM)
+	allValid := IsPositiveWholeNumber(raw.LengthCM) &&
+		IsPositiveWholeNumber(raw.WidthCM) &&
+		IsPositiveWholeNumber(raw.HeightCM)
 	if hasAny && !allValid {
 		r := models.ReasonBadDimensions
 		return &r
@@ -64,20 +64,21 @@ func ValidateOrder(raw *models.RawOrder, ds *data.DataStore) *models.RejectionRe
 	return nil
 }
 
-func isPositiveWholeNumber(v interface{}) bool {
+// IsPositiveWholeNumber reports whether v is a JSON number representing a positive integer.
+func IsPositiveWholeNumber(v interface{}) bool {
 	if v == nil {
 		return false
 	}
 	switch val := v.(type) {
 	case float64:
-		return val > 0 && val == math.Floor(val)
+		return !math.IsNaN(val) && !math.IsInf(val, 0) && val > 0 && val == math.Floor(val)
 	case int:
 		return val > 0
 	case int64:
 		return val > 0
 	case json.Number:
 		f, err := val.Float64()
-		return err == nil && f > 0 && f == math.Floor(f)
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f > 0 && f == math.Floor(f)
 	default:
 		return false
 	}
@@ -171,17 +172,19 @@ func CalculateBaseFee(config models.LaneConfig, chargeableG int) int {
 	return config.FirstBlock + extraBlocks*config.PerExtraBlock
 }
 
-// CalculateSurcharge computes fuel surcharge
-func CalculateSurcharge(baseFee, fuelPrice, refPrice int, surchargePercentPerStep, capPercent float64, stepSize int) int {
-	if fuelPrice <= refPrice || stepSize <= 0 {
+// CalculateSurcharge computes fuel surcharge using pure integer arithmetic.
+// For each full stepSize above refPrice, add surchargePercentPerStep% of baseFee,
+// capped at capPercent%, rounded down to a whole dong.
+func CalculateSurcharge(baseFee, fuelPrice, refPrice, surchargePercentPerStep, capPercent, stepSize int) int {
+	if fuelPrice <= refPrice || stepSize <= 0 || surchargePercentPerStep <= 0 || capPercent <= 0 {
 		return 0
 	}
 	steps := (fuelPrice - refPrice) / stepSize
-	pct := float64(steps) * surchargePercentPerStep
+	pct := steps * surchargePercentPerStep
 	if pct > capPercent {
 		pct = capPercent
 	}
-	return int(math.Floor(float64(baseFee) * pct / 100.0))
+	return (baseFee * pct) / 100
 }
 
 // CalculateTotal rounds (base + surcharge) to nearest 1000, half up

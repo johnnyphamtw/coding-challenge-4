@@ -2,6 +2,8 @@ package engine
 
 import (
 	"encoding/json"
+	"strings"
+	"time"
 
 	"mini-delivery/internal/data"
 	"mini-delivery/internal/dispatch"
@@ -24,6 +26,11 @@ func New(ds *data.DataStore) *Engine {
 	}
 }
 
+// SetDayAllowed attaches an optional pickup-day predicate (e.g., holiday/weekend blackouts).
+func (e *Engine) SetDayAllowed(fn dispatch.DayPredicate) {
+	e.hubState.DayAllowed = fn
+}
+
 func (e *Engine) ProcessOrder(line []byte) []byte {
 	// 1. Parse raw order
 	var raw models.RawOrder
@@ -32,7 +39,7 @@ func (e *Engine) ProcessOrder(line []byte) []byte {
 		return e.marshalReject(raw.OrderID, models.ReasonBadWeight)
 	}
 
-	// 2. Duplicate check
+	// 2. Duplicate check (AC-08)
 	if cached, ok := e.cache[raw.OrderID]; ok {
 		return setDuplicate(cached)
 	}
@@ -53,11 +60,11 @@ func (e *Engine) processNewOrder(raw *models.RawOrder) []byte {
 		return e.marshalReject(raw.OrderID, *reason)
 	}
 
-	// Step 2: Temporal context
+	// Step 2: Temporal rule gates (dates read from data files, never hardcoded)
 	postMerger := !orderDate.Before(e.ds.MergerDate)
 	distanceActive := !orderDate.Before(e.ds.RoadsDate)
 
-	// Step 3: Resolve addresses
+	// Step 3: Resolve addresses (AC-06 / AC-07)
 	fromResolved, toResolved, reason := e.resolveAddresses(raw, postMerger)
 	if reason != nil {
 		return e.marshalReject(raw.OrderID, *reason)
@@ -66,66 +73,40 @@ func (e *Engine) processNewOrder(raw *models.RawOrder) []byte {
 	// Step 4: Determine lane (AC-01)
 	lane := pricing.DetermineLane(fromResolved, toResolved, postMerger)
 
-	// Step 5: Vehicle + Distance
-	var vehicle models.Vehicle
-	var distanceKM *int
-	var extraDays int
-
-	if distanceActive {
-		// AC-10: Use distance rule
-		dist := e.ds.Roads.ShortestPath(
-			normalize.Name(fromResolved.Depot),
-			normalize.Name(toResolved.Depot),
-		)
-		if dist == -1 {
-			return e.marshalReject(raw.OrderID, models.ReasonNoRoute)
-		}
-		distanceKM = &dist
-		vehicle = data.DetermineVehicle(dist, e.ds.DistanceConfig.MotorbikeMaxKM)
-		extraDays = data.ExtraDays(dist, e.ds.DistanceConfig.ExtraDayKM)
-	} else {
-		vehicle = models.VehicleForLane(lane)
+	// Step 5: Vehicle & Distance policy (AC-10)
+	vehicle, distanceKM, extraDays, routeReason := e.resolveVehicleAndDistance(fromResolved, toResolved, lane, distanceActive)
+	if routeReason != nil {
+		return e.marshalReject(raw.OrderID, *routeReason)
 	}
 
-	// Step 6: Calculate chargeable weight
+	// Step 6: Chargeable weight (AC-02)
 	weightG := pricing.ExtractWeight(raw.WeightG)
 	lengthCM := pricing.ExtractDimension(raw.LengthCM)
 	widthCM := pricing.ExtractDimension(raw.WidthCM)
 	heightCM := pricing.ExtractDimension(raw.HeightCM)
 	chargeableG := pricing.CalculateChargeableWeight(weightG, lengthCM, widthCM, heightCM)
 
-	// Step 7: Calculate base fee (AC-02)
+	// Step 7: Base fee (AC-02)
 	laneConfig := e.ds.Fees.Lanes[lane]
 	baseFee := pricing.CalculateBaseFee(laneConfig, chargeableG)
 
-	// Step 8: Calculate surcharge (AC-03)
-	fuelBoard := e.ds.FuelPrices.Lookup(orderDate)
-	var fuelPrice, refPrice int
-	if vehicle == models.VehicleMotorbike {
-		fuelPrice = fuelBoard.Petrol
-		refPrice = e.ds.Fees.FuelSurcharge.PetrolReference
-	} else {
-		fuelPrice = fuelBoard.Diesel
-		refPrice = e.ds.Fees.FuelSurcharge.DieselReference
-	}
-	surcharge := pricing.CalculateSurcharge(baseFee, fuelPrice, refPrice,
+	// Step 8: Fuel surcharge (AC-03 — pure integer arithmetic)
+	fuelPrice, refPrice := e.selectFuelPrice(vehicle, orderDate)
+	surcharge := pricing.CalculateSurcharge(
+		baseFee, fuelPrice, refPrice,
 		e.ds.Fees.FuelSurcharge.SurchargePercentPerStep,
 		e.ds.Fees.FuelSurcharge.CapPercent,
-		e.ds.Fees.FuelSurcharge.StepSize)
+		e.ds.Fees.FuelSurcharge.StepSize,
+	)
 
-	// Step 9: Calculate total
+	// Step 9: Total fee rounded half-up to nearest 1,000 VND (AC-03)
 	total := pricing.CalculateTotal(baseFee, surcharge)
 
-	// Step 10: Dispatch (AC-05)
-	// Determine hub origin info
-	originRegion := fromResolved.Region
-	originProvince := fromResolved.Province
-	originalProvince := raw.From.Province // original input province for hub slip detection
-
+	// Step 10: Dispatch & Hub capacity allocation (AC-05)
 	dispResult, dispReason := dispatch.Dispatch(
 		chargeableG, orderDate, laneConfig.TransitDays, extraDays,
-		vehicle, originProvince, originRegion,
-		originalProvince, e.ds, e.hubState,
+		vehicle, fromResolved.Province, fromResolved.Region,
+		raw.From.Province, e.ds, e.hubState,
 	)
 	if dispReason != nil {
 		return e.marshalReject(raw.OrderID, *dispReason)
@@ -137,6 +118,36 @@ func (e *Engine) processNewOrder(raw *models.RawOrder) []byte {
 		distanceKM, dispResult.PickupDate, dispResult.PromisedDate,
 	)
 	return e.marshal(quote)
+}
+
+func (e *Engine) resolveVehicleAndDistance(
+	from, to *models.ResolvedAddress,
+	lane models.Lane,
+	distanceActive bool,
+) (models.Vehicle, *int, int, *models.RejectionReason) {
+	if !distanceActive {
+		return models.VehicleForLane(lane), nil, 0, nil
+	}
+
+	dist := e.ds.Roads.ShortestPath(
+		normalize.Name(from.Depot),
+		normalize.Name(to.Depot),
+	)
+	if dist == -1 {
+		r := models.ReasonNoRoute
+		return "", nil, 0, &r
+	}
+	vehicle := data.DetermineVehicle(dist, e.ds.DistanceConfig.MotorbikeMaxKM)
+	extraDays := data.ExtraDays(dist, e.ds.DistanceConfig.ExtraDayKM)
+	return vehicle, &dist, extraDays, nil
+}
+
+func (e *Engine) selectFuelPrice(vehicle models.Vehicle, orderDate time.Time) (fuelPrice, refPrice int) {
+	fuelBoard := e.ds.FuelPrices.Lookup(orderDate)
+	if vehicle == models.VehicleMotorbike {
+		return fuelBoard.Petrol, e.ds.Fees.FuelSurcharge.PetrolReference
+	}
+	return fuelBoard.Diesel, e.ds.Fees.FuelSurcharge.DieselReference
 }
 
 func (e *Engine) resolveAddresses(raw *models.RawOrder, postMerger bool) (
@@ -177,15 +188,14 @@ func (e *Engine) resolveOneAddress(addr *models.RawAddress, postMerger bool) (
 			District: distStr,
 			Ward:     wardStr,
 			Region:   region,
-			Depot:    province, // depot = old province for pre-merger
+			Depot:    province,
 		}, nil
 	}
 
-	// Post-merger
-	hasDistrict := district != nil && *district != ""
+	// Post-merger: district absent or blank means new format
+	hasDistrict := district != nil && strings.TrimSpace(*district) != ""
 
 	if hasDistrict {
-		// Old-format address: convert using mapping
 		wardStr := ""
 		if ward != nil {
 			wardStr = *ward
@@ -203,7 +213,7 @@ func (e *Engine) resolveOneAddress(addr *models.RawAddress, postMerger bool) (
 			District: *district,
 			Ward:     newAddr.Ward,
 			Region:   region,
-			Depot:    province, // depot = old province (the original province before mapping)
+			Depot:    province,
 		}, nil
 	}
 
@@ -225,7 +235,7 @@ func (e *Engine) resolveOneAddress(addr *models.RawAddress, postMerger bool) (
 		District: "",
 		Ward:     wardStr,
 		Region:   region,
-		Depot:    oldProv, // depot = old province from mapping
+		Depot:    oldProv,
 	}, nil
 }
 
@@ -241,7 +251,6 @@ func (e *Engine) marshal(quote models.QuoteOutput) []byte {
 
 // setDuplicate takes a cached JSON output and sets "duplicate":true
 func setDuplicate(cached []byte) []byte {
-	// Parse, modify, re-marshal
 	var quote models.QuoteOutput
 	json.Unmarshal(cached, &quote)
 	quote.Duplicate = true
