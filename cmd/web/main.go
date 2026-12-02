@@ -82,17 +82,19 @@ type BatchQuoteResponse struct {
 }
 
 type GraphNode struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Region        string  `json:"region"`
-	RegionZone    string  `json:"region_zone"` // "north" | "central" | "south"
-	X             float64 `json:"x"`
-	Y             float64 `json:"y"`
-	Connected     bool    `json:"connected"`
-	PreMergerKG   int     `json:"pre_merger_kg"`
-	PostMergerKG  int     `json:"post_merger_kg"`
-	MergedInto    string  `json:"merged_into,omitempty"`
-	IsIslandNote  string  `json:"island_note,omitempty"`
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Region       string  `json:"region"`
+	RegionZone   string  `json:"region_zone"` // "north" | "central" | "south"
+	Lat          float64 `json:"lat"`
+	Lon          float64 `json:"lon"`
+	X            float64 `json:"x"`
+	Y            float64 `json:"y"`
+	Connected    bool    `json:"connected"`
+	PreMergerKG  int     `json:"pre_merger_kg"`
+	PostMergerKG int     `json:"post_merger_kg"`
+	MergedInto   string  `json:"merged_into,omitempty"`
+	IsIslandNote string  `json:"island_note,omitempty"`
 }
 
 type GraphResponse struct {
@@ -499,22 +501,27 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Curated geographic layout on a 520x660 SVG canvas representing Vietnam (North -> Central -> South)
+	// Real-world geographic coordinates (lat, lon) projected onto a 520x680 Vietnam SVG canvas.
+	// Projection matches frontend projectVN(lon, lat): x = 115 + (lon-102.0)*39.5, y = 24 + (23.6-lat)*41.0
+	projectVN := func(lon, lat float64) (float64, float64) {
+		return 115.0 + (lon-102.0)*39.5, 24.0 + (23.6-lat)*41.0
+	}
+
 	coords := map[string]struct {
-		x, y       float64
+		lat, lon   float64
 		zone       string
 		islandNote string
 	}{
-		"hà nội":      {x: 205, y: 92, zone: "north"},
-		"bắc ninh":    {x: 295, y: 74, zone: "north"},
-		"hải phòng":   {x: 350, y: 122, zone: "north"},
-		"đà nẵng":     {x: 318, y: 292, zone: "central"},
-		"quảng nam":   {x: 344, y: 368, zone: "central"},
-		"bình phước":  {x: 292, y: 452, zone: "south"},
-		"bình dương":  {x: 245, y: 518, zone: "south"},
-		"đồng nai":    {x: 364, y: 530, zone: "south"},
-		"hồ chí minh": {x: 264, y: 590, zone: "south"},
-		"an giang":    {x: 112, y: 586, zone: "south", islandNote: "Phú Quốc / Island — No road edge"},
+		"hà nội":      {lat: 21.03, lon: 105.85, zone: "north"},
+		"bắc ninh":    {lat: 21.19, lon: 106.08, zone: "north"},
+		"hải phòng":   {lat: 20.84, lon: 106.68, zone: "north"},
+		"đà nẵng":     {lat: 16.05, lon: 108.21, zone: "central"},
+		"quảng nam":   {lat: 15.57, lon: 108.47, zone: "central"},
+		"bình phước":  {lat: 11.53, lon: 106.90, zone: "south"},
+		"bình dương":  {lat: 11.00, lon: 106.65, zone: "south"},
+		"đồng nai":    {lat: 10.95, lon: 107.00, zone: "south"},
+		"hồ chí minh": {lat: 10.78, lon: 106.70, zone: "south"},
+		"an giang":    {lat: 10.22, lon: 103.98, zone: "south", islandNote: "Phú Quốc Island (An Giang) — No road connection"},
 	}
 
 	preCapBoard := s.ds.Capacity.Lookup(s.ds.MergerDate.AddDate(0, 0, -1))
@@ -524,9 +531,10 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 	for normProv := range s.ds.Provinces {
 		display := s.ds.DisplayName(normProv)
 		c := coords[normProv]
-		if c.x == 0 && c.y == 0 {
-			c.x, c.y, c.zone = 260, 330, "central"
+		if c.lat == 0 && c.lon == 0 {
+			c.lat, c.lon, c.zone = 16.0, 107.0, "central"
 		}
+		px, py := projectVN(c.lon, c.lat)
 		_, connected := s.ds.Roads.Adj[normProv]
 		preKG := 0
 		if preCapBoard != nil {
@@ -545,8 +553,10 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 			Name:         display,
 			Region:       s.ds.Regions[normProv],
 			RegionZone:   c.zone,
-			X:            c.x,
-			Y:            c.y,
+			Lat:          c.lat,
+			Lon:          c.lon,
+			X:            px,
+			Y:            py,
 			Connected:    connected,
 			PreMergerKG:  preKG,
 			PostMergerKG: postKG,

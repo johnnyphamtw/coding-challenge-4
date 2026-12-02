@@ -59,6 +59,11 @@ func TestStaticAndEndpoints(t *testing.T) {
 	if len(graph.Nodes) != 10 || len(graph.Edges) != 7 {
 		t.Fatalf("expected 10 nodes and 7 edges, got %d nodes, %d edges", len(graph.Nodes), len(graph.Edges))
 	}
+	for _, n := range graph.Nodes {
+		if n.Lat < 8.0 || n.Lat > 23.5 || n.Lon < 102.0 || n.Lon > 110.0 {
+			t.Fatalf("node %s has out-of-bounds Vietnam coordinates: lat=%.2f lon=%.2f", n.Name, n.Lat, n.Lon)
+		}
+	}
 
 	// 4. GET /api/metadata
 	req = httptest.NewRequest(http.MethodGet, "/api/metadata", nil)

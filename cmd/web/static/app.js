@@ -1339,7 +1339,46 @@
     `;
   }
 
-  // --- Page 3: Vietnam Road Network SVG Visualizer ---
+  // --- Page 3: Geographically Accurate Vietnam SVG Map + Southeast Metro Inset ---
+  const VN_MAINLAND_COORDS = [
+    // Northern China Border (West -> East)
+    [102.14, 22.40], [102.52, 22.72], [103.32, 22.78], [104.05, 22.52],
+    [104.58, 22.90], [105.32, 23.38], [105.78, 23.02], [106.55, 22.92],
+    [106.78, 22.42], [107.12, 21.85], [107.88, 21.56],
+    // East Coastline (North -> South along Bien Dong)
+    [107.62, 21.18], [107.05, 20.95], [106.76, 20.76], [106.55, 20.22],
+    [105.95, 19.95], [105.84, 19.45], [105.68, 18.85], [106.35, 18.12],
+    [106.66, 17.50], [107.25, 16.90], [107.72, 16.46], [108.26, 16.12],
+    [108.45, 15.72], [108.85, 15.25], [109.14, 14.55], [109.25, 13.78],
+    [109.45, 12.88], [109.26, 12.22], [109.20, 11.65], [108.78, 11.18],
+    [107.88, 10.68], [107.12, 10.36], [106.82, 10.42], [106.72, 10.02],
+    [106.42, 9.60], [105.78, 9.20], [105.16, 8.75], [104.82, 8.56],
+    // Southwest Coast & Cambodia / Laos Western Border (South -> North)
+    [104.78, 9.15], [105.05, 9.88], [104.48, 10.38], [104.95, 10.68],
+    [105.45, 10.95], [106.08, 11.02], [105.90, 11.45], [106.52, 11.82],
+    [107.45, 12.18], [107.60, 13.45], [107.55, 14.55], [107.30, 15.60],
+    [106.62, 16.58], [105.78, 17.55], [105.28, 18.45], [104.12, 19.35],
+    [104.62, 20.38], [103.52, 20.92], [102.90, 21.38],
+  ];
+
+  const PHU_QUOC_COORDS = [
+    [103.85, 10.44], [104.04, 10.42], [104.06, 10.18],
+    [104.01, 10.02], [103.93, 10.03], [103.90, 10.22], [103.85, 10.36],
+  ];
+
+  function projectVN(lon, lat) {
+    return [115.0 + (lon - 102.0) * 39.5, 24.0 + (23.6 - lat) * 41.0];
+  }
+
+  function coordsToSvgPath(coords) {
+    return coords
+      .map(([lon, lat], i) => {
+        const [x, y] = projectVN(lon, lat);
+        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      })
+      .join(' ') + ' Z';
+  }
+
   function renderRoadMap() {
     if (!state.graph) return;
     const svg = $('roadMapSvg');
@@ -1353,13 +1392,18 @@
     if (isDijkstra && s4.status === 'passed') {
       hdr.innerHTML = `<strong class="accent-cyan">${esc(s4.from_depot)} → ${esc(s4.to_depot)}</strong> · ${fmtNum(s4.distance_km)} km (${(s4.path_hops || []).length} hop${(s4.path_hops || []).length === 1 ? '' : 's'}, ${esc(s4.vehicle)})`;
     } else if (isNoRoute) {
-      hdr.innerHTML = `<strong class="accent-rose">${esc(s4.from_depot)} ✕ ${esc(s4.to_depot)}</strong> · NO_ROUTE (disconnected hub)`;
+      hdr.innerHTML = `<strong class="accent-rose">${esc(s4.from_depot)} ✕ ${esc(s4.to_depot)}</strong> · NO_ROUTE (island disconnected)`;
     } else {
       hdr.innerHTML = `Effective ${esc(g.effective_from)} · Motorbike ≤ ${g.motorbike_max_km} km · +1 day / ${g.extra_day_km} km`;
     }
 
     const nodeByNorm = {};
-    g.nodes.forEach((n) => { nodeByNorm[normKey(n.name)] = n; nodeByNorm[n.id] = n; });
+    g.nodes.forEach((n) => {
+      const [px, py] = (n.lat && n.lon) ? projectVN(n.lon, n.lat) : [n.x, n.y];
+      const enriched = { ...n, px, py };
+      nodeByNorm[normKey(n.name)] = enriched;
+      nodeByNorm[n.id] = enriched;
+    });
 
     const activeEdgeKeys = new Set();
     const activeNodeKeys = new Set();
@@ -1379,100 +1423,223 @@
       beatenDirectKey = a < b ? `${a}|${b}` : `${b}|${a}`;
     }
 
+    const seClusterSet = new Set(['bình phước', 'bình dương', 'đồng nai', 'hồ chí minh']);
+    const isSoutheastActive = isDijkstra && s4.status === 'passed' &&
+      (s4.path_hops || []).some((h) => seClusterSet.has(normKey(h.from)) && seClusterSet.has(normKey(h.to)));
+
     const light = isLightTheme();
     const mc = light ? {
-      bandNorth: 'rgba(37,99,235,0.05)', bandCentral: 'rgba(217,119,6,0.045)', bandSouth: 'rgba(5,150,105,0.05)',
-      divider: '#cbd5e1', regionText: '#64748b', coastFill: 'rgba(203,213,225,0.36)', coastStroke: '#cbd5e1',
+      grid: 'rgba(148, 163, 184, 0.25)',
+      gridText: '#94a3b8',
+      seaText: 'rgba(100, 116, 139, 0.42)',
+      landFill: 'rgba(203, 213, 225, 0.55)',
+      landStroke: '#64748b',
+      islandFill: 'rgba(148, 163, 184, 0.55)',
+      archStroke: 'rgba(100, 116, 139, 0.45)',
+      archText: '#64748b',
+      insetBg: 'rgba(255, 255, 255, 0.94)',
+      insetBorder: '#cbd5e1',
+      insetBorderActive: '#0891b2',
+      insetHeaderBg: 'rgba(241, 245, 249, 0.95)',
+      insetTitle: '#334155',
+      zoomBoxStroke: '#0891b2',
       edgeIdle: '#94a3b8', edgeActive: '#0891b2', edgeGlow: 'rgba(8,145,178,0.22)', edgeBeaten: '#e11d48',
       pillBgActive: '#ecfeff', pillBgBeaten: '#fff1f2', pillBgIdle: '#ffffff',
       pillStrokeActive: '#0891b2', pillStrokeBeaten: '#e11d48', pillStrokeIdle: '#cbd5e1',
       pillTextActive: '#0e7490', pillTextBeaten: '#be123c', pillTextIdle: '#475569',
-      nodeFillConn: '#ffffff', nodeFillIso: '#fff1f2', nodeStrokeConn: '#64748b', nodeStrokeIso: '#e11d48',
+      nodeFillConn: '#ffffff', nodeFillIso: '#fff1f2', nodeStrokeConn: '#475569', nodeStrokeIso: '#e11d48',
       nodeOriginStroke: '#047857', nodeDestStroke: '#0e7490', nodeHopStroke: '#b45309',
-      labelActive: '#0f172a', labelIdle: '#334155', mergerText: '#b45309',
+      labelActive: '#0f172a', labelIdle: '#1e293b', mergerText: '#b45309',
     } : {
-      bandNorth: 'rgba(59,130,246,0.035)', bandCentral: 'rgba(245,158,11,0.025)', bandSouth: 'rgba(16,185,129,0.035)',
-      divider: '#1e293b', regionText: '#475569', coastFill: 'rgba(30,41,59,0.28)', coastStroke: '#1e2a44',
-      edgeIdle: '#334155', edgeActive: '#22d3ee', edgeGlow: 'rgba(6,182,212,0.35)', edgeBeaten: '#f43f5e',
+      grid: 'rgba(51, 65, 85, 0.35)',
+      gridText: '#475569',
+      seaText: 'rgba(100, 116, 139, 0.32)',
+      landFill: 'rgba(30, 41, 59, 0.72)',
+      landStroke: '#3b4f73',
+      islandFill: 'rgba(51, 65, 85, 0.85)',
+      archStroke: 'rgba(71, 85, 105, 0.55)',
+      archText: '#64748b',
+      insetBg: 'rgba(10, 16, 30, 0.92)',
+      insetBorder: '#263554',
+      insetBorderActive: '#22d3ee',
+      insetHeaderBg: 'rgba(17, 26, 46, 0.95)',
+      insetTitle: '#94a3b8',
+      zoomBoxStroke: '#22d3ee',
+      edgeIdle: '#475569', edgeActive: '#22d3ee', edgeGlow: 'rgba(6,182,212,0.34)', edgeBeaten: '#f43f5e',
       pillBgActive: '#083344', pillBgBeaten: '#4c0519', pillBgIdle: '#0f172a',
       pillStrokeActive: '#22d3ee', pillStrokeBeaten: '#f43f5e', pillStrokeIdle: '#334155',
       pillTextActive: '#67e8f9', pillTextBeaten: '#fda4af', pillTextIdle: '#94a3b8',
-      nodeFillConn: '#1e293b', nodeFillIso: '#111827', nodeStrokeConn: '#64748b', nodeStrokeIso: '#f43f5e',
+      nodeFillConn: '#1e293b', nodeFillIso: '#111827', nodeStrokeConn: '#94a3b8', nodeStrokeIso: '#f43f5e',
       nodeOriginStroke: '#a7f3d0', nodeDestStroke: '#cffafe', nodeHopStroke: '#fef3c7',
       labelActive: '#f8fafc', labelIdle: '#cbd5e1', mergerText: '#f59e0b',
     };
 
+    const mainlandD = coordsToSvgPath(VN_MAINLAND_COORDS);
+    const phuQuocD = coordsToSvgPath(PHU_QUOC_COORDS);
+    const [cdX, cdY] = projectVN(106.61, 8.69);
+
+    // Subtle Lat/Lon Graticule
+    const graticuleLines = [];
+    [104, 106, 108].forEach((lon) => {
+      const [gx] = projectVN(lon, 23.6);
+      graticuleLines.push(`<line x1="${gx.toFixed(1)}" y1="12" x2="${gx.toFixed(1)}" y2="668" stroke="${mc.grid}" stroke-dasharray="3 6"/>`);
+      graticuleLines.push(`<text x="${(gx + 3).toFixed(1)}" y="672" fill="${mc.gridText}" font-size="8.5" font-family="JetBrains Mono">${lon}°E</text>`);
+    });
+    [10, 16, 21].forEach((lat) => {
+      const [, gy] = projectVN(102.0, lat);
+      graticuleLines.push(`<line x1="10" y1="${gy.toFixed(1)}" x2="510" y2="${gy.toFixed(1)}" stroke="${mc.grid}" stroke-dasharray="3 6"/>`);
+      graticuleLines.push(`<text x="488" y="${(gy - 3).toFixed(1)}" fill="${mc.gridText}" font-size="8.5" font-family="JetBrains Mono">${lat}°N</text>`);
+    });
+
     const parts = [`
       <defs>
         <filter id="glowCyan" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur stdDeviation="3.5" result="blur"/>
+          <feGaussianBlur stdDeviation="3.2" result="blur"/>
           <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
         </filter>
+        <filter id="landShadow" x="-10%" y="-10%" width="120%" height="120%">
+          <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000" flood-opacity="${light ? '0.08' : '0.35'}"/>
+        </filter>
       </defs>
-      <rect x="0" y="0" width="460" height="190" fill="${mc.bandNorth}"/>
-      <rect x="0" y="190" width="460" height="225" fill="${mc.bandCentral}"/>
-      <rect x="0" y="415" width="460" height="235" fill="${mc.bandSouth}"/>
-      <line x1="16" y1="190" x2="444" y2="190" stroke="${mc.divider}" stroke-dasharray="4 5"/>
-      <line x1="16" y1="415" x2="444" y2="415" stroke="${mc.divider}" stroke-dasharray="4 5"/>
-      <text x="18" y="24" fill="${mc.regionText}" font-size="10" font-weight="700" font-family="JetBrains Mono">NORTH · ĐỒNG BẰNG SÔNG HỒNG</text>
-      <text x="18" y="210" fill="${mc.regionText}" font-size="10" font-weight="700" font-family="JetBrains Mono">CENTRAL · NAM TRUNG BỘ</text>
-      <text x="18" y="435" fill="${mc.regionText}" font-size="10" font-weight="700" font-family="JetBrains Mono">SOUTH · ĐÔNG NAM BỘ &amp; MEKONG</text>
-      <path d="M 145 48 C 210 34, 325 50, 385 110 C 370 150, 315 170, 292 215 C 282 245, 345 275, 372 335 C 398 395, 412 465, 382 548 C 340 605, 250 632, 185 620 C 145 612, 152 572, 185 538 C 212 510, 222 448, 250 385 C 278 320, 250 250, 220 200 C 185 152, 128 112, 145 48 Z"
-        fill="${mc.coastFill}" stroke="${mc.coastStroke}" stroke-width="1.2"/>
+
+      <!-- Lat/Lon Graticule -->
+      ${graticuleLines.join('')}
+
+      <!-- Compass Rose (Top-Right) -->
+      <g transform="translate(482, 40)">
+        <circle cx="0" cy="0" r="14" fill="none" stroke="${mc.grid}" stroke-width="1"/>
+        <polygon points="0,-10 3.2,2 0,0 -3.2,2" fill="${mc.edgeActive}"/>
+        <polygon points="0,10 2.5,2 0,0 -2.5,2" fill="${mc.gridText}" opacity="0.5"/>
+        <text x="0" y="-17" text-anchor="middle" fill="${mc.gridText}" font-size="8.5" font-weight="700" font-family="JetBrains Mono">N</text>
+      </g>
+
+      <!-- East Sea Watermark -->
+      <text x="448" y="218" text-anchor="middle" fill="${mc.seaText}" font-size="11" font-weight="700" letter-spacing="2.5" font-family="Inter, sans-serif">BIỂN ĐÔNG</text>
+
+      <!-- Vietnam Mainland & Islands -->
+      <path d="${mainlandD}" fill="${mc.landFill}" stroke="${mc.landStroke}" stroke-width="1.4" stroke-linejoin="round" filter="url(#landShadow)"/>
+      <path d="${phuQuocD}" fill="${mc.islandFill}" stroke="${mc.landStroke}" stroke-width="1.2" stroke-linejoin="round"/>
+      <circle cx="${cdX.toFixed(1)}" cy="${cdY.toFixed(1)}" r="2.2" fill="${mc.islandFill}" stroke="${mc.landStroke}" stroke-width="0.8"/>
+
+      <!-- Quần đảo Hoàng Sa (Paracel Islands) -->
+      <g transform="translate(454, 314)">
+        <rect x="-42" y="-22" width="84" height="44" rx="6" fill="none" stroke="${mc.archStroke}" stroke-dasharray="3 3" stroke-width="0.9"/>
+        <circle cx="-12" cy="-5" r="1.8" fill="${mc.archText}"/>
+        <circle cx="4" cy="-9" r="1.5" fill="${mc.archText}"/>
+        <circle cx="14" cy="-2" r="1.6" fill="${mc.archText}"/>
+        <circle cx="-2" cy="3" r="1.4" fill="${mc.archText}"/>
+        <circle cx="10" cy="5" r="1.2" fill="${mc.archText}"/>
+        <text x="0" y="17" text-anchor="middle" fill="${mc.archText}" font-size="7.8" font-weight="600" font-family="Inter, sans-serif">QĐ. Hoàng Sa</text>
+      </g>
+
+      <!-- Quần đảo Trường Sa (Spratly Islands) -->
+      <g transform="translate(454, 558)">
+        <rect x="-42" y="-24" width="84" height="48" rx="6" fill="none" stroke="${mc.archStroke}" stroke-dasharray="3 3" stroke-width="0.9"/>
+        <circle cx="-15" cy="-7" r="1.6" fill="${mc.archText}"/>
+        <circle cx="-2" cy="-11" r="1.4" fill="${mc.archText}"/>
+        <circle cx="12" cy="-6" r="1.7" fill="${mc.archText}"/>
+        <circle cx="-8" cy="2" r="1.3" fill="${mc.archText}"/>
+        <circle cx="5" cy="4" r="1.6" fill="${mc.archText}"/>
+        <circle cx="17" cy="3" r="1.3" fill="${mc.archText}"/>
+        <text x="0" y="19" text-anchor="middle" fill="${mc.archText}" font-size="7.8" font-weight="600" font-family="Inter, sans-serif">QĐ. Trường Sa</text>
+      </g>
     `];
 
-    g.edges.forEach((e) => {
-      const a = nodeByNorm[normKey(e.from)], b = nodeByNorm[normKey(e.to)];
-      if (!a || !b) return;
-      const key = normKey(e.from) < normKey(e.to) ? `${normKey(e.from)}|${normKey(e.to)}` : `${normKey(e.to)}|${normKey(e.from)}`;
+    // Helper to draw a road edge
+    const drawEdge = (x1, y1, x2, y2, km, key, opts = {}) => {
       const isActive = activeEdgeKeys.has(key);
       const isBeaten = key === beatenDirectKey;
+      let pathD = `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      let labelX = opts.lx ?? (x1 + x2) / 2;
+      let labelY = opts.ly ?? (y1 + y2) / 2;
 
-      let pathD = `M ${a.x} ${a.y} L ${b.x} ${b.y}`;
-      let labelX = (a.x + b.x) / 2, labelY = (a.y + b.y) / 2;
-      if (e.km > 1000) {
-        const cx = 128, cy = (a.y + b.y) / 2;
-        pathD = `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
-        labelX = 152; labelY = cy;
+      if (opts.curveX !== undefined && opts.curveY !== undefined) {
+        pathD = `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${opts.curveX.toFixed(1)} ${opts.curveY.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+        // Approximate point on quadratic bezier at t=0.5
+        labelX = opts.lx ?? (0.25 * x1 + 0.5 * opts.curveX + 0.25 * x2);
+        labelY = opts.ly ?? (0.25 * y1 + 0.5 * opts.curveY + 0.25 * y2);
       }
 
       if (isActive) {
-        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeGlow}" stroke-width="8" stroke-linecap="round"/>`);
-        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeActive}" stroke-width="3" stroke-linecap="round" class="map-edge-active" ${light ? '' : 'filter="url(#glowCyan)"'}/>`);
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeGlow}" stroke-width="${opts.thin ? 5 : 8}" stroke-linecap="round"/>`);
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeActive}" stroke-width="${opts.thin ? 2.2 : 3}" stroke-linecap="round" class="map-edge-active" ${light ? '' : 'filter="url(#glowCyan)"'}/>`);
       } else if (isBeaten) {
-        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeBeaten}" stroke-width="2" stroke-dasharray="5 4" opacity="0.85"/>`);
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeBeaten}" stroke-width="${opts.thin ? 1.5 : 2}" stroke-dasharray="5 4" opacity="0.9"/>`);
       } else {
-        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeIdle}" stroke-width="1.8" opacity="0.85"/>`);
+        parts.push(`<path d="${pathD}" fill="none" stroke="${mc.edgeIdle}" stroke-width="${opts.thin ? 1.3 : 1.8}" opacity="0.85"/>`);
       }
 
-      const pillBg = isActive ? mc.pillBgActive : isBeaten ? mc.pillBgBeaten : mc.pillBgIdle;
-      const pillStroke = isActive ? mc.pillStrokeActive : isBeaten ? mc.pillStrokeBeaten : mc.pillStrokeIdle;
-      const pillText = isActive ? mc.pillTextActive : isBeaten ? mc.pillTextBeaten : mc.pillTextIdle;
-      const txt = isBeaten ? `${e.km}km (direct)` : `${e.km}km`;
-      const w = txt.length * 6.2 + 12;
+      if (!opts.hidePill) {
+        const pillBg = isActive ? mc.pillBgActive : isBeaten ? mc.pillBgBeaten : mc.pillBgIdle;
+        const pillStroke = isActive ? mc.pillStrokeActive : isBeaten ? mc.pillStrokeBeaten : mc.pillStrokeIdle;
+        const pillText = isActive ? mc.pillTextActive : isBeaten ? mc.pillTextBeaten : mc.pillTextIdle;
+        const txt = isBeaten ? `${km}km (direct)` : `${km}km`;
+        const w = txt.length * 6.0 + 11;
+        parts.push(`
+          <g transform="translate(${labelX.toFixed(1)}, ${labelY.toFixed(1)})">
+            <rect x="${(-w / 2).toFixed(1)}" y="-8.5" width="${w.toFixed(1)}" height="17" rx="8.5" fill="${pillBg}" stroke="${pillStroke}" stroke-width="1"/>
+            <text x="0" y="3.2" text-anchor="middle" fill="${pillText}" font-size="9" font-weight="600" font-family="JetBrains Mono">${txt}</text>
+          </g>
+        `);
+      }
+    };
 
-      parts.push(`
-        <g transform="translate(${labelX}, ${labelY})">
-          <rect x="${-w / 2}" y="-9" width="${w}" height="18" rx="9" fill="${pillBg}" stroke="${pillStroke}" stroke-width="1"/>
-          <text x="0" y="3.5" text-anchor="middle" fill="${pillText}" font-size="9.5" font-weight="600" font-family="JetBrains Mono">${txt}</text>
-        </g>
-      `);
+    // Draw National-Scale Road Edges
+    g.edges.forEach((e) => {
+      const a = nodeByNorm[normKey(e.from)], b = nodeByNorm[normKey(e.to)];
+      if (!a || !b) return;
+      const na = normKey(e.from), nb = normKey(e.to);
+      const key = na < nb ? `${na}|${nb}` : `${nb}|${na}`;
+      const bothSE = seClusterSet.has(na) && seClusterSet.has(nb);
+
+      if (e.km > 1000) {
+        // Hà Nội -> Hồ Chí Minh curved gracefully along National Highway 1A coastal corridor
+        drawEdge(a.px, a.py, b.px, b.py, e.km, key, {
+          curveX: 392, curveY: 360, lx: 382, ly: 432,
+        });
+      } else if (bothSE) {
+        // Draw crisp thin lines on national map (detailed pills live inside Southeast Metro Zoom Inset)
+        drawEdge(a.px, a.py, b.px, b.py, e.km, key, { thin: true, hidePill: true });
+      } else {
+        // Central corridor (Đà Nẵng <-> Quảng Nam 70km)
+        drawEdge(a.px, a.py, b.px, b.py, e.km, key, {
+          lx: (a.px + b.px) / 2 - 30,
+          ly: (a.py + b.py) / 2 + 2,
+        });
+      }
     });
 
+    // If NO_ROUTE, draw dashed red connector from Phú Quốc Island -> destination
     if (isNoRoute) {
       const a = nodeByNorm[normKey(s4.from_depot)], b = nodeByNorm[normKey(s4.to_depot)];
       if (a && b) {
-        parts.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${mc.edgeBeaten}" stroke-width="2" stroke-dasharray="4 5"/>`);
+        parts.push(`<line x1="${a.px.toFixed(1)}" y1="${a.py.toFixed(1)}" x2="${b.px.toFixed(1)}" y2="${b.py.toFixed(1)}" stroke="${mc.edgeBeaten}" stroke-width="2" stroke-dasharray="4 5"/>`);
+        const mx = (a.px + b.px) / 2, my = (a.py + b.py) / 2 + 16;
         parts.push(`
-          <g transform="translate(${(a.x + b.x) / 2}, ${(a.y + b.y) / 2})">
-            <rect x="-38" y="-10" width="76" height="20" rx="10" fill="${mc.pillBgBeaten}" stroke="${mc.edgeBeaten}"/>
-            <text x="0" y="4" text-anchor="middle" fill="${mc.pillTextBeaten}" font-size="10" font-weight="700" font-family="JetBrains Mono">NO ROUTE</text>
+          <g transform="translate(${mx.toFixed(1)}, ${my.toFixed(1)})">
+            <rect x="-38" y="-9.5" width="76" height="19" rx="9.5" fill="${mc.pillBgBeaten}" stroke="${mc.edgeBeaten}"/>
+            <text x="0" y="3.5" text-anchor="middle" fill="${mc.pillTextBeaten}" font-size="9.5" font-weight="700" font-family="JetBrains Mono">NO ROUTE</text>
           </g>
         `);
       }
     }
 
-    g.nodes.forEach((n) => {
+    // Zoom Highlight Frame around Southeast Cluster on National Map + Dashed Leader Lines to Inset
+    const zoomBox = { x: 286, y: 506, w: 40, h: 56 };
+    const insetBox = { x: 14, y: 274, w: 210, h: 226 };
+    const insetStroke = isSoutheastActive ? mc.insetBorderActive : mc.insetBorder;
+
+    parts.push(`
+      <rect x="${zoomBox.x}" y="${zoomBox.y}" width="${zoomBox.w}" height="${zoomBox.h}" rx="5"
+        fill="${isSoutheastActive ? 'rgba(6,182,212,0.10)' : 'none'}" stroke="${mc.zoomBoxStroke}" stroke-width="${isSoutheastActive ? 1.5 : 1}" stroke-dasharray="3 3"/>
+      <line x1="${insetBox.x + insetBox.w}" y1="${insetBox.y + insetBox.h - 24}" x2="${zoomBox.x}" y2="${zoomBox.y + 4}"
+        stroke="${mc.zoomBoxStroke}" stroke-width="1" stroke-dasharray="3 4" opacity="0.65"/>
+      <line x1="${insetBox.x + insetBox.w}" y1="${insetBox.y + insetBox.h}" x2="${zoomBox.x}" y2="${zoomBox.y + zoomBox.h}"
+        stroke="${mc.zoomBoxStroke}" stroke-width="1" stroke-dasharray="3 4" opacity="0.65"/>
+    `);
+
+    // Helper to style & draw a hub pin
+    const drawNode = (n, x, y, opts = {}) => {
       const nk = normKey(n.name);
       const isOrigin = isDijkstra && s4.from_depot && normKey(s4.from_depot) === nk;
       const isDest = isDijkstra && s4.to_depot && normKey(s4.to_depot) === nk;
@@ -1480,26 +1647,99 @@
 
       let fill = n.connected ? mc.nodeFillConn : mc.nodeFillIso;
       let stroke = n.connected ? mc.nodeStrokeConn : mc.nodeStrokeIso;
-      let r = 8;
-      if (isOrigin) { fill = '#10b981'; stroke = mc.nodeOriginStroke; r = 10; }
-      else if (isDest) { fill = isNoRoute ? mc.edgeBeaten : '#06b6d4'; stroke = mc.nodeDestStroke; r = 10; }
-      else if (isOnPath) { fill = '#f59e0b'; stroke = mc.nodeHopStroke; r = 9; }
-
-      let lx = n.x, ly = n.y - 14, anchor = 'middle';
-      if (nk === 'đồng nai') { lx = n.x + 14; ly = n.y + 4; anchor = 'start'; }
-      else if (nk === 'bình dương') { lx = n.x - 14; ly = n.y + 3; anchor = 'end'; }
-      else if (nk === 'hồ chí minh' || nk === 'an giang') { ly = n.y + 22; }
-      else if (nk === 'hà nội') { lx = n.x - 13; ly = n.y + 4; anchor = 'end'; }
-      else if (nk === 'hải phòng') { lx = n.x + 13; ly = n.y + 4; anchor = 'start'; }
+      let r = opts.small ? 4.8 : 7.5;
+      if (isOrigin) { fill = '#10b981'; stroke = mc.nodeOriginStroke; r = opts.small ? 6.2 : 9.2; }
+      else if (isDest) { fill = isNoRoute ? mc.edgeBeaten : '#06b6d4'; stroke = mc.nodeDestStroke; r = opts.small ? 6.2 : 9.2; }
+      else if (isOnPath) { fill = '#f59e0b'; stroke = mc.nodeHopStroke; r = opts.small ? 5.6 : 8.5; }
 
       parts.push(`
         <g class="map-node" data-node-id="${esc(n.id)}" style="cursor:pointer;">
-          ${(isOrigin || isDest || isOnPath) ? `<circle cx="${n.x}" cy="${n.y}" r="${r + 6}" fill="${fill}" opacity="0.22"/>` : ''}
-          <circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${n.connected ? 2.2 : 1.8}" ${!n.connected ? 'stroke-dasharray="3 2"' : ''}/>
-          <text x="${lx}" y="${ly}" text-anchor="${anchor}" fill="${isOnPath ? mc.labelActive : mc.labelIdle}" font-size="11" font-weight="${isOnPath ? '700' : '500'}" font-family="Inter, sans-serif">${esc(n.name)}</text>
-          ${n.merged_into ? `<text x="${lx}" y="${ly + 11}" text-anchor="${anchor}" fill="${mc.mergerText}" font-size="8.5" font-family="JetBrains Mono">→ ${esc(n.merged_into)}</text>` : ''}
+          ${(isOrigin || isDest || isOnPath) ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(r + 5).toFixed(1)}" fill="${fill}" opacity="0.22"/>` : ''}
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${n.connected ? 2 : 1.7}" ${!n.connected ? 'stroke-dasharray="2.5 2"' : ''}/>
+          ${opts.hideLabel ? '' : `
+            <text x="${opts.lx.toFixed(1)}" y="${opts.ly.toFixed(1)}" text-anchor="${opts.anchor || 'middle'}" fill="${isOnPath ? mc.labelActive : mc.labelIdle}" font-size="${opts.fontSize || 10.5}" font-weight="${isOnPath ? '700' : '600'}" font-family="Inter, sans-serif">${esc(opts.labelText || n.name)}</text>
+            ${(!opts.hideMerger && n.merged_into) ? `<text x="${opts.lx.toFixed(1)}" y="${(opts.ly + 10.5).toFixed(1)}" text-anchor="${opts.anchor || 'middle'}" fill="${mc.mergerText}" font-size="8" font-family="JetBrains Mono">→ ${esc(n.merged_into)}</text>` : ''}
+          `}
         </g>
       `);
+    };
+
+    // Draw National-Scale Hub Pins
+    g.nodes.forEach((n) => {
+      const node = nodeByNorm[n.id];
+      const nk = normKey(n.name);
+      if (seClusterSet.has(nk)) {
+        // Compact pin inside zoom box; full labels live inside Southeast Metro Zoom Inset
+        const isHcm = nk === 'hồ chí minh';
+        drawNode(node, node.px, node.py, {
+          small: true,
+          hideLabel: !isHcm,
+          hideMerger: true,
+          lx: node.px + 28,
+          ly: node.py + 14,
+          anchor: 'start',
+          labelText: 'TP.HCM',
+          fontSize: 9.5,
+        });
+        return;
+      }
+
+      let lx = node.px, ly = node.py - 12, anchor = 'middle', labelText = node.name;
+      if (nk === 'hà nội') { lx = node.px - 12; ly = node.py + 4; anchor = 'end'; }
+      else if (nk === 'bắc ninh') { lx = node.px + 4; ly = node.py - 13; anchor = 'start'; }
+      else if (nk === 'hải phòng') { lx = node.px + 12; ly = node.py + 4; anchor = 'start'; }
+      else if (nk === 'đà nẵng') { lx = node.px + 12; ly = node.py - 2; anchor = 'start'; }
+      else if (nk === 'quảng nam') { lx = node.px + 12; ly = node.py + 7; anchor = 'start'; }
+      else if (nk === 'an giang') { lx = node.px - 6; ly = node.py + 21; anchor = 'middle'; labelText = 'Phú Quốc (An Giang)'; }
+
+      drawNode(node, node.px, node.py, { lx, ly, anchor, labelText });
+    });
+
+    // --- Southeast Metro Zoom Inset (x: 14..224, y: 274..500) ---
+    parts.push(`
+      <g>
+        <rect x="${insetBox.x}" y="${insetBox.y}" width="${insetBox.w}" height="${insetBox.h}" rx="10"
+          fill="${mc.insetBg}" stroke="${insetStroke}" stroke-width="${isSoutheastActive ? 1.8 : 1.1}"/>
+        <path d="M ${insetBox.x} ${insetBox.y + 10} Q ${insetBox.x} ${insetBox.y} ${insetBox.x + 10} ${insetBox.y} L ${insetBox.x + insetBox.w - 10} ${insetBox.y} Q ${insetBox.x + insetBox.w} ${insetBox.y} ${insetBox.x + insetBox.w} ${insetBox.y + 10} L ${insetBox.x + insetBox.w} ${insetBox.y + 26} L ${insetBox.x} ${insetBox.y + 26} Z"
+          fill="${mc.insetHeaderBg}"/>
+        <line x1="${insetBox.x}" y1="${insetBox.y + 26}" x2="${insetBox.x + insetBox.w}" y2="${insetBox.y + 26}" stroke="${mc.insetBorder}" stroke-width="0.8"/>
+        <text x="${insetBox.x + 10}" y="${insetBox.y + 16.5}" fill="${isSoutheastActive ? mc.edgeActive : mc.insetTitle}" font-size="9" font-weight="700" letter-spacing="0.06em" font-family="JetBrains Mono">SOUTHEAST ZOOM · ĐÔNG NAM BỘ</text>
+      </g>
+    `);
+
+    const insetPos = {
+      'bình phước':  { x: 118, y: 334, lx: 118, ly: 317, anchor: 'middle' },
+      'bình dương':  { x: 66,  y: 410, lx: 22,  ly: 396, anchor: 'start'  },
+      'đồng nai':    { x: 176, y: 414, lx: 176, ly: 432, anchor: 'middle' },
+      'hồ chí minh': { x: 86,  y: 470, lx: 86,  ly: 489, anchor: 'middle' },
+    };
+
+    const insetEdgeLabelOffsets = {
+      'bình dương|bình phước': { lx: 86,  ly: 368 },
+      'bình phước|đồng nai':   { lx: 158, ly: 368 },
+      'bình dương|đồng nai':   { lx: 124, ly: 412 },
+      'bình dương|hồ chí minh':{ lx: 50,  ly: 444 },
+      'hồ chí minh|đồng nai':  { lx: 140, ly: 452 },
+    };
+
+    g.edges.forEach((e) => {
+      const na = normKey(e.from), nb = normKey(e.to);
+      if (!insetPos[na] || !insetPos[nb]) return;
+      const key = na < nb ? `${na}|${nb}` : `${nb}|${na}`;
+      const pA = insetPos[na], pB = insetPos[nb];
+      const off = insetEdgeLabelOffsets[key] || {};
+      drawEdge(pA.x, pA.y, pB.x, pB.y, e.km, key, { lx: off.lx, ly: off.ly });
+    });
+
+    Object.entries(insetPos).forEach(([nk, pos]) => {
+      const node = nodeByNorm[nk];
+      if (!node) return;
+      drawNode(node, pos.x, pos.y, {
+        lx: pos.lx,
+        ly: pos.ly,
+        anchor: pos.anchor,
+        fontSize: 10,
+      });
     });
 
     svg.innerHTML = parts.join('');
@@ -1512,11 +1752,12 @@
         tooltip.innerHTML = `
           <div style="font-weight:700; margin-bottom:3px;">${esc(node.name)}</div>
           <div class="muted" style="font-size:11px;">Region: ${esc(node.region)}</div>
+          <div class="mono" style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">${node.lat ? `${node.lat.toFixed(2)}°N, ${node.lon.toFixed(2)}°E` : ''}</div>
           <div class="mono" style="font-size:11px; margin-top:4px;">
             Pre-Merger: ${node.pre_merger_kg} kg<br/>
             Post-Merger: ${node.post_merger_kg ? `${node.post_merger_kg} kg` : (node.merged_into ? `Merged → ${esc(node.merged_into)}` : '0 kg')}
           </div>
-          ${!node.connected ? `<div class="accent-rose" style="font-size:11px; margin-top:4px;">⚠ Not in roads.json</div>` : ''}
+          ${!node.connected ? `<div class="accent-rose" style="font-size:11px; margin-top:4px;">⚠ ${esc(node.island_note || 'Not in roads.json')}</div>` : ''}
         `;
         tooltip.classList.remove('hidden');
         positionTooltip(evt);
@@ -1530,7 +1771,7 @@
       let left = evt.clientX - wrap.left + 12;
       let top = evt.clientY - wrap.top + 12;
       if (left + 215 > wrap.width) left = Math.max(8, wrap.width - 220);
-      if (top + 115 > wrap.height) top = Math.max(8, wrap.height - 120);
+      if (top + 125 > wrap.height) top = Math.max(8, wrap.height - 130);
       tooltip.style.left = `${left}px`;
       tooltip.style.top = `${top}px`;
     }
