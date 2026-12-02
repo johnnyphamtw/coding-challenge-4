@@ -142,3 +142,71 @@ func TestStaticAndEndpoints(t *testing.T) {
 		t.Fatalf("unexpected benchmark response: %+v", benchResp)
 	}
 }
+
+func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
+	srv := newTestServer(t)
+	handler := srv.routes()
+
+	// 1. HTML includes 5th Design & AI tab, 20M Scale section, updated 5.10s / dayBlock copy, and Presenter Dock
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / status=%d", rec.Code)
+	}
+	html := rec.Body.String()
+	for _, token := range []string{
+		`data-page="design"`,
+		`id="pageDesign"`,
+		`id="scale20mSection"`,
+		`id="btnPresenterToggle"`,
+		`id="presenterDock"`,
+		`5.10s`,
+		`196,215`,
+		`dayBlock`,
+	} {
+		if !strings.Contains(html, token) {
+			t.Errorf("GET / HTML missing expected presentation token %q", token)
+		}
+	}
+
+	// 2. /api/graph returns canonical DisplayName regions (not lowercased normalized strings)
+	req = httptest.NewRequest(http.MethodGet, "/api/graph", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var graph GraphResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &graph); err != nil {
+		t.Fatalf("unmarshal graph: %v", err)
+	}
+	foundHCM := false
+	for _, n := range graph.Nodes {
+		if n.ID == "hồ chí minh" {
+			foundHCM = true
+			if n.Region != "Đông Nam Bộ" {
+				t.Errorf("graph node HCM region = %q, want canonical %q", n.Region, "Đông Nam Bộ")
+			}
+		}
+	}
+	if !foundHCM {
+		t.Fatalf("HCM node missing from /api/graph")
+	}
+
+	// 3. /api/metadata returns canonical DisplayName regions
+	req = httptest.NewRequest(http.MethodGet, "/api/metadata", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var meta struct {
+		Provinces []struct {
+			Name   string `json:"name"`
+			Region string `json:"region"`
+		} `json:"provinces"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil {
+		t.Fatalf("unmarshal metadata: %v", err)
+	}
+	for _, p := range meta.Provinces {
+		if p.Name == "Hồ Chí Minh" && p.Region != "Đông Nam Bộ" {
+			t.Errorf("metadata province HCM region = %q, want canonical %q", p.Region, "Đông Nam Bộ")
+		}
+	}
+}
