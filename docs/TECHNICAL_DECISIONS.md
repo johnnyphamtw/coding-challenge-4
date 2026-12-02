@@ -1,236 +1,233 @@
 # 🏛️ Architecture Decision Records (ADRs)
 
-**Project**: Mini Delivery/works Delivery Pricing Engine  
+**Project**: Mini Delivery/works Delivery Pricing & Dispatch Engine  
 **Status**: Accepted & Implemented  
-**Author**: Johnny (Human Architect) & Antigravity (AI System Designer)  
+**Authors**: Johnny (Human Architect) & Antigravity (AI System Designer)  
+
+> For the presentation-ready visual architecture overview, see [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md).  
+> For package-level invariants and AI-agent onboarding context, see [`docs/ARCHITECTURE_CONTEXT.md`](ARCHITECTURE_CONTEXT.md).
 
 ---
 
 ## Index of Decisions
 
-- [ADR-01: Programming Language Selection](#adr-01-programming-language-selection)
-- [ADR-02: Pipeline Processing Architecture](#adr-02-pipeline-processing-architecture)
-- [ADR-03: Single-Pass Streaming I/O Model](#adr-03-single-pass-streaming-io-model)
+- [ADR-01: Programming Language Selection (Go)](#adr-01-programming-language-selection-go)
+- [ADR-02: Pure Functional Pipeline Architecture](#adr-02-pure-functional-pipeline-architecture)
+- [ADR-03: Single-Pass Sequential Streaming I/O](#adr-03-single-pass-sequential-streaming-io)
 - [ADR-04: Unified Temporal Board Abstraction (`BoardLookup[T]`)](#adr-04-unified-temporal-board-abstraction-boardlookupt)
 - [ADR-05: Temporal Invariance & Entry-Point Date Gating](#adr-05-temporal-invariance--entry-point-date-gating)
-- [ADR-06: Pre-Normalized Lookup Tables & Inverted Mapping](#adr-06-pre-normalized-lookup-tables--inverted-mapping)
+- [ADR-06: Pre-Normalized Lookup Tables & Inverted Address Mapping](#adr-06-pre-normalized-lookup-tables--inverted-address-mapping)
 - [ADR-07: Lazy Dijkstra with Symmetric Pair Memoization](#adr-07-lazy-dijkstra-with-symmetric-pair-memoization)
-- [ADR-08: Candidate-Day Dynamic Hub Allocation for Slipping Orders](#adr-08-candidate-day-dynamic-hub-allocation-for-slipping-orders)
-- [ADR-09: Idempotency & Serialized Output Caching](#adr-09-idempotency--serialized-output-caching)
+- [ADR-08: Pre-Resolved Candidate-Day Hub Switching Across Merger Day](#adr-08-pre-resolved-candidate-day-hub-switching-across-merger-day)
+- [ADR-09: In-Memory Serialized Response Caching for Idempotency](#adr-09-in-memory-serialized-response-caching-for-idempotency)
 - [ADR-10: Multi-Agent Workflow with Tiered Models (Gemini Flash)](#adr-10-multi-agent-workflow-with-tiered-models-gemini-flash)
 - [ADR-11: 64-Day Bitmask `dayBlock` Dispatch Index](#adr-11-64-day-bitmask-dayblock-dispatch-index)
 - [ADR-12: Pure Integer Money Arithmetic, Zero-Clock CLI & Portable `run.sh`](#adr-12-pure-integer-money-arithmetic-zero-clock-cli--portable-runsh)
+- [ADR-13: Untyped JSON Ingestion (`interface{}`) for Strict AC-04 Precedence](#adr-13-untyped-json-ingestion-interface-for-strict-ac-04-precedence)
+- [ADR-14: Dual-Path Execution (`ProcessOrder` vs `ProcessOrderWithTrace` & Isolated Web UI)](#adr-14-dual-path-execution-processorder-vs-processorderwithtrace--isolated-web-ui)
+- [ADR-15: 20M-Order Distributed Scale Architecture](#adr-15-20m-order-distributed-scale-architecture)
 
 ---
 
-## ADR-01: Programming Language Selection
+## ADR-01: Programming Language Selection (Go)
 
 ### Context
-The engine must process 1,000,000 orders in under 60 seconds on a laptop (AC-09), execute seamlessly via `./run.sh`, handle complex Vietnamese Unicode NFC strings, and implement graph shortest-path routing. The team had to select between Python, Rust, TypeScript (Bun), and Go.
+The engine must process 1,000,000 orders in under 60 seconds on a laptop (AC-09), execute reliably via `./run.sh`, handle Vietnamese Unicode NFC normalization, and remain easy to modify under a 10-minute live rule change during Demo Day.
 
 ### Decision
-We chose **Go (Golang 1.21+)**.
+Build the engine in **Go (1.22+)** using the standard library + `golang.org/x/text/unicode/norm`.
 
-### Rationale & Trade-offs
-- **Go vs Python**: Python is rapid to prototype, but Python's interpreter overhead, GIL, and dynamic memory allocation cannot reliably sustain >16,666 orders/sec single-threaded throughput required for 1M orders in 60 seconds without complex native C extensions.
-- **Go vs Rust**: Rust offers the highest ceiling for raw performance, but managing shared mutable capacity state across orders introduces lifetime and borrow-checker friction (`Arc<Mutex<...>>` or complex lifetime threading), increasing implementation risk and development time.
-- **Go vs TypeScript (Bun)**: TypeScript with Bun can achieve high speed, but requires installing an external runtime environment. Go compiles to a completely self-contained static binary with zero external dependencies, predictable garbage collection pauses, and world-class standard library support for buffered I/O.
+### Alternatives Considered
+- **Python**: Fastest to prototype, but interpreter + JSON overhead struggles to hit 1M orders in <60s cleanly without PyPy/Cython/native extensions.
+- **Rust**: Highest theoretical throughput, but borrow-checker friction around mutable hub calendars and slower compile cycles add risk during a 6–8 hour timebox and a 10-minute live demo edit.
+- **TypeScript (Bun / Node)**: Good performance on Bun, but depends on an external JS runtime and has higher GC/memory variance on 1M-order streams.
+
+### Trade-Offs Accepted
+- **Gained**: Self-contained native binary, sub-second incremental builds (`go build`), 1.9 µs/order latency, trivial deployment via `run.sh`.
+- **Accepted**: Slightly more verbose error/type handling than Python (e.g., pointer fields for nullable JSON outputs).
 
 ---
 
-## ADR-02: Pipeline Processing Architecture
+## ADR-02: Pure Functional Pipeline Architecture
 
 ### Context
-The grading rubric explicitly rewards solutions where *"lane, chargeable weight, base fee, surcharge and total are separate steps"* and *"one function normalises every name"*.
+The rubric rewards solutions where *"lane, chargeable weight, base fee, surcharge and total are separate steps"* and *"one function normalises every name"*. We also need clear edit seams for the 10-minute live rule change.
 
 ### Decision
-We adopted a **Pure Pipeline Pattern**:
+Structure order processing as a linear, side-effect-free pipeline isolating all mutable state to the final stage:
+```text
+Validate (AC-04) -> Resolve Addresses (AC-06) -> Determine Lane (AC-01)
+  -> Vehicle & Distance (AC-10) -> Price (AC-02, AC-03) -> Dispatch (AC-05)
 ```
-Validate (AC-04) ──> Resolve Addresses (AC-06) ──> Determine Lane (AC-01) ──> Determine Vehicle/Distance (AC-10) ──> Price (AC-02, AC-03) ──> Dispatch (AC-05)
-```
 
-### Rationale & Trade-offs
-- Every stage in the pipeline before `Dispatch` is implemented as a **pure function** without side effects.
-- Input validation checks both `from` and `to` addresses at each stage before moving to subsequent checks, strictly respecting the specified priority order (`NO_PRICE_BOARD` $\rightarrow$ `UNKNOWN_PROVINCE` $\rightarrow$ `MISSING_DISTRICT` $\rightarrow$ `BAD_WEIGHT` $\rightarrow$ `BAD_DIMENSIONS`).
-- State mutation is isolated strictly to `internal/dispatch/dispatch.go`.
+### Alternatives Considered
+- **Monolithic order evaluator**: Fewer function calls, but hard to test in isolation and risky to modify live.
+- **Event-driven / actor pipeline**: Clean decoupling, but unnecessary message-passing overhead and complexity for an in-process CLI engine.
+
+### Trade-Offs Accepted
+- **Gained**: Every pricing/validation/routing stage is a pure, independently unit-testable function; live rule changes touch one focused stage.
+- **Accepted**: Explicit intermediate structs (`ResolvedAddress`, `DispatchResult`) passed between stages.
 
 ---
 
-## ADR-03: Single-Pass Streaming I/O Model
+## ADR-03: Single-Pass Sequential Streaming I/O
 
 ### Context
-Memory footprint and I/O efficiency are critical when processing massive files (1M orders). Orders must be evaluated strictly in arrival order because hub capacity is filled chronologically.
+Orders arrive on `stdin` as JSONL and must be emitted one-for-one on `stdout` (1M lines in AC-09). Hub capacity depends strictly on arrival order.
 
 ### Decision
-We implemented a **single-pass, line-by-line streaming architecture** using Go's `bufio.Scanner` with a pre-allocated 1MB buffer and a `bufio.Writer` for stdout.
+Process orders sequentially in a single pass using `bufio.Scanner` (1 MB line buffer) and `bufio.Writer` (256 KB output buffer) in `cmd/engine/main.go`.
 
-### Rationale & Trade-offs
-- Memory consumption remains strictly $O(1)$ with respect to total input volume (excluding the deduplication cache).
-- Eliminates batch buffering latency: lines are parsed, calculated, and written immediately.
-- Satisfies the rubric requirement: *"Input is read and written one line at a time."*
+### Alternatives Considered
+- **Batch loading entire stdin into memory**: Fails streaming requirement and spikes peak RAM on 1M-line inputs.
+- **Goroutine worker pool for parallel parsing/pricing + reorder buffer for dispatch**: Could parallelize JSON parsing/pricing, but requires per-order channel handoffs, sequence-number reordering, and lock synchronization before dispatch.
+
+### Trade-Offs Accepted
+- **Gained**: Zero concurrency bugs, $O(1)$ I/O memory, exact arrival ordering, and **5.10s for 1M orders** (nearly 12x faster than the 60s target) without worker-pool complexity.
+- **Accepted**: Single-core CPU utilization in CLI mode — completely acceptable since single-threaded latency is already ~1.9 µs/order (synchronization overhead for goroutines per order would likely erode gains). For multi-machine 20M-order scale, see [ADR-15](#adr-15-20m-order-distributed-scale-architecture).
 
 ---
 
 ## ADR-04: Unified Temporal Board Abstraction (`BoardLookup[T]`)
 
 ### Context
-Fuel prices change over time, and hub capacities change over time (especially around Merger Day when retired hubs are dropped). The rubric explicitly rewards: *"one 'latest board on or before the date' lookup serves fuel and capacity."*
+Both fuel prices (`fuel-prices.json`) and hub capacities (`capacity.json`) follow identical temporal semantics: *"a board applies from its date until the next board"* (latest board on or before target date).
 
 ### Decision
-We created a generic `BoardLookup[T]` data structure:
-```go
-type Board[T any] struct {
-    Date time.Time
-    Data T
-}
+Implement a single generic `BoardLookup[T]` in `internal/data/board.go` storing boards sorted ascending by date and serving lookups via `sort.Search` in $O(\log B)$ time.
 
-type BoardLookup[T any] struct {
-    boards []Board[T] // sorted ascending by Date
-}
-```
+### Alternatives Considered
+- **Separate lookup functions for fuel and capacity**: Duplicates boundary-date logic and risks subtle `<` vs `<=` divergence.
+- **Pre-expanding a daily map for every calendar day**: Requires guessing an upper date bound and fails on far-future judge dates.
 
-### Rationale & Trade-offs
-- Uses Go's `sort.Search` to perform an $O(\log N)$ binary search for the latest board whose effective date is $\le \text{targetDate}$.
-- Reused universally across both `FuelPrices` and `HubCapacity`.
-- Zero duplication of temporal interpolation logic.
+### Trade-Offs Accepted
+- **Gained**: Zero duplicated temporal logic, works for any arbitrary date range, directly satisfies rubric *"one 'latest board on or before the date' lookup serves fuel and capacity"*.
+- **Accepted**: $O(\log B)$ binary search per lookup (negligible since $B$ is typically 2–50 boards).
 
 ---
 
 ## ADR-05: Temporal Invariance & Entry-Point Date Gating
 
 ### Context
-Vietnam's provincial merger occurred on July 1, 2025 (`effective_from` in `mapping.csv`), and the distance rule took effect on September 1, 2025 (`effective_from` in `roads.json`). The engine must handle orders before, across, and after these milestones without reading system wall-clock time.
+Merger Day (`mapping.csv` `effective_from`) and the Distance Rule (`roads.json` `effective_from`) change address semantics and vehicle selection. The rubric mandates that order dates—never the system clock—decide which rules apply, and pre-merger orders never convert addresses.
 
 ### Decision
-All dates are read directly from reference data files at boot time. At the entry point of processing an order, its `created_at` timestamp is evaluated against `MergerDate` and `RoadsDate`:
+Read `MergerDate` and `RoadsDate` once at boot from the data directory. Gate execution up-front from `orderDate`:
 ```go
 postMerger := !orderDate.Before(e.ds.MergerDate)
 distanceActive := !orderDate.Before(e.ds.RoadsDate)
 ```
 
-### Rationale & Trade-offs
-- **Never calls system time**: Guarantees deterministic replayability.
-- Pre-merger orders (`created_at < MergerDate`) bypass address conversion and preserve their original lane, base fee, vehicle, and surcharge.
-- Hardcoded dates are strictly avoided in code; all boundaries are derived from the ingested files.
+### Alternatives Considered
+- **Hardcoded policy dates (`2025-07-01`, `2025-09-01`)**: Breaks immediately on judges' private datasets with different `effective_from` dates.
+- **Converting all addresses first, then branching**: Violates AC-07 Rule 1 (pre-merger orders must ignore mapping entirely and never fail `UNKNOWN_WARD`).
+
+### Trade-Offs Accepted
+- **Gained**: Deterministic replayability across any judge dataset, guaranteed backward compatibility, zero calls to `time.Now()`.
+- **Accepted**: Rule boundaries are modeled as discrete effective-date milestones rather than a generic full rules engine (keeps scope lean and avoids over-engineering).
 
 ---
 
-## ADR-06: Pre-Normalized Lookup Tables & Inverted Mapping
+## ADR-06: Pre-Normalized Lookup Tables & Inverted Address Mapping
 
 ### Context
-Input strings may contain variations in administrative prefixes (`Quận 1`, `Q.1`, `Q. 1`, `q 1`), casing, and whitespace. Furthermore, post-merger orders can use new-format addresses (ward + province) or legacy format (ward + district + province), and distance calculation requires resolving depots back to original provinces.
+Vietnamese place names vary by Unicode form (NFC/NFD), spacing, casing, and administrative prefixes (`Quận 1`, `Q.1`, `Q. 1`, `q 1`). Post-merger orders may arrive in legacy format (with district), new format (without district), or mixed, and distance routing always needs the physical old-province depot.
 
 ### Decision
-1. A single canonical normalizer `normalize.Name(s)` applies Unicode NFC, collapses whitespace, converts to lowercase, and strips one leading administrative prefix.
-2. During data loading, two inverted hash tables are constructed:
-   - `OldToNew`: `(norm_prov|norm_dist|norm_ward) -> (new_prov, new_ward)`
-   - `NewAddrSet`: `(norm_prov|norm_ward) -> old_prov` (used to locate the depot)
+1. Route **all** name comparisons through one canonical function `normalize.Name(s)` (NFC → trim/collapse spaces → lowercase → strip at most one leading prefix followed by `.` or space).
+2. Pre-normalize all catalogs at startup into $O(1)$ hash maps: `Provinces`, `Regions` (both key & value normalized), `OldToNew` (`prov|dist|ward → newAddr`), `NewAddrSet` (`newProv|newWard → oldProv`), and `OldToNewProv`.
 
-### Rationale & Trade-offs
-- All runtime lookups are $O(1)$.
-- Normalization occurs once per input string, preventing repeated string manipulation in hot loops.
+### Alternatives Considered
+- **Regex-based prefix stripping at lookup time**: Slower per order and harder to reason about UTF-8 multi-byte Vietnamese boundaries (`xã` vs `x`).
+- **Linear scan over CSV rows**: $O(M)$ per order, too slow for 1M orders.
+
+### Trade-Offs Accepted
+- **Gained**: 165 ns normalization, $O(1)$ address & depot resolution, resilience against inconsistent casing/spacing in judge data files.
+- **Accepted**: Slightly higher startup memory to hold both raw display names (`CanonicalNames` for UI) and normalized lookup keys.
 
 ---
 
 ## ADR-07: Lazy Dijkstra with Symmetric Pair Memoization
 
 ### Context
-When the road distance rule is active, vehicles and transit delays depend on the shortest path between depots across 63 provinces. The rubric specifies: *"the shortest route is its own function"* and *"a distance is searched once per pair of depots."*
+Once the distance rule is active (AC-10), shortest undirected road distances between old-province depots determine vehicle type and extra transit days. The rubric expects *"the shortest route is its own function"* and *"a distance is searched once per pair of depots"*.
 
 ### Decision
-We implemented Dijkstra's shortest-path algorithm using a min-heap priority queue (`container/heap`) backed by an adjacency list graph, coupled with a bidirectional memoization cache.
+Implement heap-backed Dijkstra (`RoadGraph.ShortestPath`) with a lazy symmetric pair cache keyed by sorted `min(a,b) + "|" + max(a,b)`. Same depot returns `0` immediately (even if unlisted in `roads.json`); unreachable pairs cache `-1`.
 
-```go
-func cacheKey(a, b string) string {
-    if a > b {
-        a, b = b, a
-    }
-    return a + "|" + b
-}
-```
+### Alternatives Considered
+- **Floyd-Warshall All-Pairs Shortest Path (APSP) at startup**: Runs in $O(V^3)$ (~250k ops for 63 provinces, <5 ms) and gives lock-free 2D matrix lookups.
+- **Uncached Dijkstra per order**: Recomputes identical routes hundreds of thousands of times on 1M orders.
 
-### Rationale & Trade-offs
-- Sorting depot names in the cache key ensures that distance from $A \rightarrow B$ automatically serves $B \rightarrow A$.
-- Lazy calculation avoids computing unreachable or unused pairs upfront.
-- With at most 63 depots, memory for the cache is negligible (<100KB).
+### Trade-Offs Accepted
+- **Gained**: Zero wasted startup work on sparse or custom judge graphs (even if a judge supplies hundreds of depots where only a few pairs are queried), $O(1)$ cache hit after first query for both $A \to B$ and $B \to A$, and trivial cache memory (<100 KB for 63 depots).
+- **Accepted**: First query per unique pair pays Dijkstra latency; in a concurrent multi-goroutine server (see [ADR-15](#adr-15-20m-order-distributed-scale-architecture)), Floyd-Warshall's immutable read-only matrix is preferable to avoid cache write locking.
 
 ---
 
-## ADR-08: Candidate-Day Dynamic Hub Allocation for Slipping Orders
+## ADR-08: Pre-Resolved Candidate-Day Hub Switching Across Merger Day
 
 ### Context
-Dispatch rules specify that motorbike orders leave from the hub of their origin province, while truck orders leave from the hub of their region. If an order cannot fit into today's capacity, it rolls forward to subsequent days.
-**Crucial Edge Case**: When an old pre-merger order (e.g. from Bình Dương) rolls forward and its pickup date slips past July 1, 2025, Bình Dương hub is retired. The parcel must take room in the new province's hub (Hồ Chí Minh), while its pricing remains unchanged.
+Pre-merger motorbike orders use their old provincial hub (e.g., `Bình Dương`). If hub congestion pushes pickup onto or after `MergerDate`, the retired hub is gone from `capacity.json` and the order must take room in the merged province's hub (`Hồ Chí Minh`) while keeping its pre-merger lane and price.
 
 ### Decision
-Hub resolution is evaluated dynamically **per candidate pickup day** inside the rolling dispatch search loop:
-```go
-func resolveHub(vehicle, originProv, originRegion, candidateDay, ds) string {
-    if vehicle == Truck { return originRegion }
-    if candidateDay >= ds.MergerDate && provinceWasMerged(originProv) {
-        return getMergedNewProvince(originProv)
-    }
-    return originProv
-}
-```
+Pre-resolve `(normPreHub, normPostHub)` **once per order** via `resolveHubPair(...)` before entering the dispatch loop, then pick `normPreHub` when `d < mergerDay` and `normPostHub` when `d >= mergerDay`. Truck orders resolve both to `normalize.Name(originRegion)`.
 
-### Rationale & Trade-offs
-- Prevents orders that slip past merger day from querying nonexistent, retired hubs.
-- Completely decouples the pricing province from the dispatch hub on the actual pickup date.
+### Alternatives Considered
+- **Fixing hub on `orderDate` only**: Fails when a pre-merger order slips across Merger Day onto a retired hub (`capacity == 0`).
+- **Calling `normalize.Name` inside the day loop**: Works functionally, but wastes allocations on every day iteration during congestion.
+
+### Trade-Offs Accepted
+- **Gained**: Zero string normalizations inside the dispatch hot loop; exact compliance with Merger Day hub transitions.
+- **Accepted**: Assumes at most one provincial merger date (explicitly guaranteed by Spec 2.9: *"There is no second merger round"*).
 
 ---
 
-## ADR-09: Idempotency & Serialized Output Caching
+## ADR-09: In-Memory Serialized Response Caching for Idempotency
 
 ### Context
-Shops frequently retransmit duplicate orders (AC-08). If an `order_id` has already been seen in the current run (quoted or rejected), the engine must reproduce its exact previous output line with `"duplicate": true` and without consuming hub capacity.
+Duplicate `order_id`s (quoted or rejected) must replay the exact first output with `"duplicate": true`, ignoring payload differences and consuming zero hub capacity (AC-08).
 
 ### Decision
-The engine maintains an in-memory hash map `cache map[string][]byte` storing the exact serialized JSON byte slice of the first response for each `order_id`. On a duplicate encounter, the engine unmarshals or rewrites the `"duplicate": true` flag and immediately outputs the response.
+Store first-seen responses in `Engine.cache map[string][]byte` keyed by `order_id`. On a cache hit, set `duplicate: true` and emit immediately.
 
-### Rationale & Trade-offs
-- Zero redundant calculation or capacity consumption.
-- Stores raw serialized bytes for minimal object retention overhead.
+### Alternatives Considered
+- **Caching `QuoteOutput` structs instead of raw JSON bytes**: Slightly faster on duplicate hits (no unmarshal before re-marshal), but increases pointer count for Go's GC to scan across 1M entries (10 pointer fields per `QuoteOutput` struct = 10M pointers!).
+- **Re-running stateless pricing on duplicate**: Violates spec when the duplicate payload differs from the first order.
+
+### Trade-Offs Accepted
+- **Gained**: Flat `[]byte` values contain zero interior pointers, keeping GC scan pauses minimal on 1M unique orders; exact fidelity for both quoted and rejected replays.
+- **Accepted**: Unbounded in-memory growth (~250–300 MB for 1M unique orders — well within laptop RAM for a single run, though a long-running service requires Redis/TTL per [ADR-15](#adr-15-20m-order-distributed-scale-architecture)), and a small unmarshal/re-marshal overhead on duplicate hits (2,137 ns vs 1,894 ns for unique orders).
 
 ---
 
 ## ADR-10: Multi-Agent Workflow with Tiered Models (Gemini Flash)
 
 ### Context
-The implementation plan required building multiple interdependent Go packages, sample datasets, unit test suites, integration tests, and documentation within the user's quota and budget constraints.
+Building, auditing, and exhaustively testing multiple Go packages within a tight timebox benefits from parallelization while controlling token/quota cost.
 
 ### Decision
-We orchestrated a **5-Phase Workflow** utilizing lightweight **Gemini Flash** models for all subagent tasks, coordinated by an interactive planning session.
+Use an architect-coordinator model for design, critical bug fixes, and final verification, delegating parallel implementation, independent spec auditing, and test authoring to lightweight **Gemini Flash** subagents.
 
-```
-Phase 1: Foundation (Flash)
-   │
-   ├──> Phase 2A: Data Loader (Flash)  [Parallel]
-   └──> Phase 2B: Routing Graph (Flash) [Parallel]
-   │
-Phase 3: Business Logic & Engine (Flash)
-   │
-Phase 4: Test Suite Implementation (Flash)
-   │
-Phase 5: Verification, Fixes & Docs (Flash)
-```
+### Alternatives Considered
+- **Single-agent sequential execution**: Simpler coordination, slower turnaround on broad test authoring and independent audits.
+- **Running all subagents on flagship models**: Unnecessary cost for well-scoped test suites and read-only audits.
 
-### Rationale & Trade-offs
-- Cost efficiency: High-volume code generation and test execution were delegated to Flash agents.
-- Parallelization: Data loading and routing modules were built concurrently in Phase 2.
-- Automated Self-Healing: The Phase 5 verifier agent ran `go test ./...`, detected edge-case failures (e.g. Vietnamese multi-byte prefix normalization), and corrected the code autonomously.
+### Trade-Offs Accepted
+- **Gained**: Parallel spec auditing + AC test generation with strong verification coverage (caught real defects in both sessions — see [`docs/COLLABORATION_LOG.md`](COLLABORATION_LOG.md)).
+- **Accepted**: Coordinator must write crisp, self-contained task briefs and always re-verify subagent output via `go test`.
 
 ---
 
 ## ADR-11: 64-Day Bitmask `dayBlock` Dispatch Index
 
 ### Context
-An earlier optimization tracked a single `firstAvailable[normHub]` pointer per hub to avoid $O(N^2)$ scanning during the 1M-order load test (AC-09). During a technical AC audit, we identified two correctness flaws in a single global frontier pointer:
-1. **Partial-fill spillover**: If Day 1 has 20 kg remaining and 30 kg orders spill onto Day 2 and fill Day 2 to 0 kg, advancing `firstAvailable` to Day 3 caused a later 10 kg order on Day 1 to wrongly skip Day 1.
-2. **Non-chronological arrivals**: Filling Day 10 to 0 kg before an order dated Day 8 arrived caused Day 8 to skip to Day 11.
+An earlier single-pointer `firstAvailable[normHub]` optimization eliminated $O(N^2)$ scans on 1M orders, **but our AC audit exposed two correctness bugs**:
+1. **Partial-fill spillover**: If Day 1 has 20 kg left and 30 kg orders spill to Day 2 and fill Day 2 to 0 kg, advancing `firstAvailable` to Day 3 caused a later 10 kg order on Day 1 to skip Day 1.
+2. **Out-of-order dates**: Filling Day 10 to 0 kg before a Day 8 order arrived caused Day 8 to skip to Day 11.
 
 ### Decision
-We replaced `remaining map[string]int` + `firstAvailable map[string]time.Time` with a per-hub map of contiguous 64-day blocks (`dayBlock`) keyed by integer day number (`d = t.UTC().Unix() / 86400`, `blockID = d >> 6`):
+Replace string-keyed maps and `firstAvailable` with a per-hub map of contiguous 64-day blocks (`dayBlock`) keyed by integer UTC day number (`d = unix / 86400`, `blockID = d >> 6`):
 ```go
 type dayBlock struct {
     touched uint64  // bit i == 1 means day (blockID*64 + i) is initialized
@@ -238,28 +235,96 @@ type dayBlock struct {
     maxRem  int     // exact max(rems[0..63]) when touched == ^uint64(0)
 }
 ```
-Additionally, `HubState.DayAllowed` (exposed via `Engine.SetDayAllowed`) provides an optional zero-overhead pickup-day predicate for blackout/holiday rule changes.
+Also expose `HubState.DayAllowed` (`Engine.SetDayAllowed`) as a zero-overhead adaptability hook for holiday/weekend blackout rules.
 
-### Rationale & Trade-offs
-- **Mathematical soundness**: A block is skipped only when all 64 days are initialized (`touched == ^uint64(0)`) AND `maxRem < chargeableG`. No earlier day with partial capacity or out-of-order open day can ever be skipped.
-- **Merger Day safety**: For motorbike orders before `MergerDate`, block jumps are clamped to `mergerDay` so hub transitions are always evaluated on the exact boundary.
-- **Higher throughput**: Eliminating `date.Format("2006-01-02")` and per-iteration `normalize.Name` calls improved 1M-order throughput from **5.50s (181k orders/s)** to **5.10s (196k orders/s)** while fixing all partial-fill edge cases.
+### Alternatives Considered
+- **Naive day-by-day scan**: Correct, but $O(N \cdot K)$ (~7s for 100k orders, >10 min projected for 1M orders).
+- **DSU path compression on `rem == 0` days only**: Safe for partial fills, but degrades to $O(N^2)$ when every day retains a small non-zero remainder (e.g., 10 kg left on 60 kg hubs receiving 25 kg orders).
+- **Dynamic segment tree**: $O(\log D)$ worst-case, but heavier code complexity and pointer overhead compared to L1-cache-resident `[64]int` arrays.
+
+### Trade-Offs Accepted
+- **Gained**: Mathematically sound skipping (only skips a 64-day block when all 64 days are touched **and** `maxRem < chargeableG`, clamped at `mergerDay`), handles partial-remainder saturation in $O(1)$ per 64 days, and improved 1M-order throughput from **5.50s → 5.10s (196,215 orders/sec)**.
+- **Accepted**: Slight memory overhead per touched 64-day block (~528 bytes per block — negligible even across 10,000 days).
 
 ---
 
 ## ADR-12: Pure Integer Money Arithmetic, Zero-Clock CLI & Portable `run.sh`
 
 ### Context
-Section 3.2 of the evaluation rubric inspects three strict technical invariants:
-1. *"Money stays in whole numbers and is rounded only where 2.2 says."*
-2. *"Nothing reads the system clock."*
-3. `./run.sh [dataDir]` must reliably accept default, relative, or absolute data directory paths from any judge working directory.
+Section 3.2 explicitly evaluates: *"Money stays in whole numbers and is rounded only where 2.2 says"*, *"Nothing reads the system clock"*, and `./run.sh [dataDir]` portability.
 
 ### Decision
-1. **Integer-only surcharge**: Changed `SurchargePercentPerStep` and `CapPercent` to `int` and `pricing.CalculateSurcharge` to `(baseFee * pct) / 100`, eliminating `float64` / `math.Floor` precision risk.
-2. **Zero system clock in CLI**: Removed `time.Now()` / `time.Since()` telemetry from `cmd/engine/main.go`.
-3. **Normalized region keys**: Normalized region values in `loadRegions` (`ds.Regions[normProv] = normalize.Name(region)`) and aligned post-merger `hasDistrict` checks to `strings.TrimSpace`.
-4. **Portable incremental `run.sh`**: Resolved relative `$1` against the caller's working directory before `cd`, rebuilt `./engine` only when missing or stale relative to Go sources, and used `exec`.
+1. Store `SurchargePercentPerStep` and `CapPercent` as `int` and compute surcharge as exact integer `(baseFee * pct) / 100`.
+2. Remove all `time.Now()` / `time.Since()` calls from `cmd/engine/main.go`.
+3. Normalize `regions.json` values on load and trim whitespace when detecting post-merger `hasDistrict`.
+4. Update `run.sh` to resolve caller-relative `$1` before `cd`, rebuild `./engine` only when missing or stale, and `exec` the binary.
 
-### Rationale & Trade-offs
-- Removes every subtle rubric violation and judge-harness hazard while keeping `run.sh` startup instantaneous on repeated scenario invocations and auto-rebuilding immediately after live demo edits.
+### Alternatives Considered
+- **`float64` with `math.Floor`**: Risks IEEE-754 off-by-1 rounding errors (e.g., `X.9999999999999999` flooring to `X-1`).
+- **`math/big.Rat` / decimal library**: Exact, but adds heap allocations per order when integer `(baseFee * pct) / 100` is exact and zero-alloc.
+- **Unconditional `go build` in `run.sh`**: Adds 0.3–1.0s overhead on every judge scenario invocation.
+
+### Trade-Offs Accepted
+- **Gained**: Zero floating-point rounding drift, zero system clock references in the CLI binary, instant repeated `run.sh` runs that still auto-rebuild after live demo edits.
+- **Accepted**: Assumes `surcharge_percent_per_step` and `cap_percent` in `fees.json` are whole-number percentages (matching spec 2.2 *"Every value in between is a whole number"*).
+
+---
+
+## ADR-13: Untyped JSON Ingestion (`interface{}`) for Strict AC-04 Precedence
+
+### Context
+AC-04 requires validating orders in strict order: `NO_PRICE_BOARD` → `UNKNOWN_PROVINCE` → `MISSING_DISTRICT` → `BAD_WEIGHT` → `BAD_DIMENSIONS`. Input JSON is always valid JSON, but `weight_g` and dimensions may be `"1500"`, `true`, `1.5`, `null`, or missing.
+
+### Decision
+Deserialize `WeightG`, `LengthCM`, `WidthCM`, `HeightCM`, `District`, and `Ward` as `interface{}` in `models.RawOrder`, then validate types explicitly in `pricing.ValidateOrder` (`pricing.IsPositiveWholeNumber`) at steps 3–5.
+
+### Alternatives Considered
+- **Strictly typed struct fields (`*int`)**: `json.Unmarshal` fails immediately on `"1500"` or `1.5` before `NO_PRICE_BOARD`, `UNKNOWN_PROVINCE`, or `MISSING_DISTRICT` can run, returning the wrong rejection reason!
+- **Custom `json.Unmarshaler` on every field**: Avoids `interface{}` boxing, but adds boilerplate across 6 fields for minimal gain (~100 ns/order).
+
+### Trade-Offs Accepted
+- **Gained**: 100% deterministic AC-04 error precedence regardless of malformed weight/dimension types, cleanly handling `1500.0` vs `1.5` vs `"1500"` vs `true` vs `null`.
+- **Accepted**: Minor boxing allocations during `json.Unmarshal` (total order allocation remains only 938 B / 19 allocs).
+
+---
+
+## ADR-14: Dual-Path Execution (`ProcessOrder` vs `ProcessOrderWithTrace` & Isolated Web UI)
+
+### Context
+For Demo Day, we built an interactive 4-page presentation Web UI (`cmd/web`) with step-by-step pipeline telemetry, dry-run "What-If" rule overrides, and live hub utilization views—while the judge scores the CLI binary (`cmd/engine`) on purity, zero clock usage, and 1M-order throughput.
+
+### Decision
+Keep `cmd/engine` completely isolated from `cmd/web` and `internal/engine/trace.go`:
+- `ProcessOrder` / `Dispatch`: Lean, zero-clock, zero-trace production hot path used by `cmd/engine`.
+- `ProcessOrderWithTrace` / `DispatchTraced`: Telemetry-rich sandbox path used exclusively by `cmd/web` (supports dry-run `HubState.Clone()` and `RuleOverrides`).
+
+### Alternatives Considered
+- **Single path with `if trace != nil` branches throughout `ProcessOrder` and `Dispatch`**: Avoids code duplication, but litters the core engine with UI structs, `time.Now()` latency timers, and override checks that judges inspect under Section 3.2.
+
+### Trade-Offs Accepted
+- **Gained**: Clean, minimal judge-audited CLI codebase with zero telemetry overhead on 1M orders, while enabling rich live interactive demos.
+- **Accepted**: Must keep `trace.go` / `DispatchTraced` in behavioral parity with `engine.go` / `Dispatch` — enforced automatically by `TestProcessOrderWithTraceMatchesWorkedExamples` in `internal/engine/trace_test.go`.
+
+---
+
+## ADR-15: 20M-Order Distributed Scale Architecture
+
+### Context
+The Challenge Scale Question asks: *"Next year the sale brings 20,000,000 orders in one day, on several machines. Which parts can run in parallel, which must keep the order of arrival, and where does the state live?"*
+
+### Decision
+Split the system into three horizontal tiers anchored on **per-hub partitioned sequencing**:
+1. **Stateless Pricing & Routing Workers (Horizontally Parallel)**: Validation (AC-04), normalization & address mapping (AC-06), lane classification (AC-01), all-pairs Floyd-Warshall distance lookup (AC-10, immutable read-only matrix), chargeable weight, base fee, and fuel surcharge (AC-02, AC-03). ~85% of CPU; scales linearly across N machines.
+2. **Partitioned Stateful Dispatch Workers (Sequential Per Hub)**: Route priced orders onto a partitioned log (Kafka) keyed by **`origin_hub`**. Each partition has a single sequential consumer owning that hub's `dayBlock` calendar in memory (backed by WAL/snapshot or sharded Redis/PostgreSQL), preserving strict arrival order with **zero cross-hub lock contention**.
+3. **Distributed Idempotency Store**: Redis Cluster / DynamoDB keyed by `order_id` with TTL (optionally fronted by a Bloom filter / local LRU), storing serialized first-seen quotes.
+
+### Merger-Day Cross-Shard Edge Case
+Because a pre-merger motorbike order from `Bình Dương` can slip across `MergerDate` into the `Hồ Chí Minh` hub, both hubs must share the same **merged-group partition key** (`post_merger_hub`, e.g., `hồ chí minh`) around the merger transition window. That keeps pre-merger and post-merger hub transitions inside a single sequential worker with zero distributed two-phase commits!
+
+### Alternatives Considered
+- **Global distributed lock / single PostgreSQL table**: Bottlenecks on lock contention well below 20M orders/day (~230 avg / 5,000+ peak orders/sec during 11.11 spikes).
+- **Optimistic concurrency (CAS/Redis Lua) from stateless workers**: Eliminates Kafka, but suffers high retry storms when a single hot hub (`Hồ Chí Minh`) saturates and thousands of concurrent workers contend on the same `hub:hcm:date` key.
+
+### Trade-Offs Accepted
+- **Gained**: Linear scaling across stateless pricing nodes, zero lock contention across hubs, deterministic arrival order within each hub, and clean handling of Merger Day hub handoffs via merged-group partition keys.
+- **Accepted**: Slight architectural complexity (two-tier Kafka + Redis topology) and hot-partition sizing required for the busiest hub (`Hồ Chí Minh` / `Hà Nội` — still well within one Go worker's ~200k orders/sec capacity!).

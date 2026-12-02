@@ -73,8 +73,9 @@ The submission accounts for 70 points allocated across 7 categories:
 - **Goal**: Clear architecture diagram, merger date design reasoning, answer to the 20M orders scale question, and crisp instructions.
 - **Evidence**:
   - [`README.md`](../README.md) with Mermaid flowchart, merger rationale, scale answer, and concise AI summary.
+  - [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) centralized presentation system design with diagrams, trade-offs table, and 20M-order architecture.
   - [`docs/ARCHITECTURE_CONTEXT.md`](ARCHITECTURE_CONTEXT.md) for deep technical & AI-agent onboarding context and 10-minute rule-change playbook.
-  - [`docs/TECHNICAL_DECISIONS.md`](TECHNICAL_DECISIONS.md) with 12 formal ADRs (ADR-01..ADR-12).
+  - [`docs/TECHNICAL_DECISIONS.md`](TECHNICAL_DECISIONS.md) with 15 formal ADRs (ADR-01..ADR-15) including alternatives considered & trade-offs accepted.
   - [`docs/SCALE_BENCHMARK.md`](SCALE_BENCHMARK.md) with the 1M performance benchmark (**5.10s / 196,215 orders/sec**).
 
 ---

@@ -1,6 +1,7 @@
 # Architecture Context & Engineering Reference
 
-> **Audience**: Deep technical reviewers and coding AI agents onboarding to this repository. For a human-friendly project overview and quick-start guide, see [`README.md`](../README.md).
+> **Audience**: Deep technical reviewers and coding AI agents onboarding to this repository.  
+> For a human-friendly overview, see [`README.md`](../README.md). For the presentation-ready visual system design, see [`docs/SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md).
 
 ---
 

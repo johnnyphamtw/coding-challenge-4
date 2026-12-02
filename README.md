@@ -240,10 +240,11 @@ Full transcripts, prompts, and audit trails are kept in [`docs/COLLABORATION_LOG
 
 ## Documentation & Deep-Dive References
 
-To keep this README concise for human readers, detailed architecture specs, ADRs, and AI-agent context live in `docs/`:
+To keep this README concise for human readers, detailed system design, ADRs, and AI-agent context live in `docs/`:
 
+- **[System Design (Presentation Overview)](docs/SYSTEM_DESIGN.md)**: Centralized visual architecture, temporal & dispatch deep dives, 20M-order distributed scale diagram, and design trade-offs table for Demo Day.
+- **[Technical Decisions & ADRs (ADR-01..ADR-15)](docs/TECHNICAL_DECISIONS.md)**: Rationale, rejected alternatives, and accepted trade-offs across every major design choice.
 - **[Architecture Context & AI Reference](docs/ARCHITECTURE_CONTEXT.md)**: Package map, pipeline invariants, AC-to-test traceability matrix, 10-minute live rule change playbook, and open TODOs.
-- **[Technical Decisions & ADRs (ADR-01..ADR-12)](docs/TECHNICAL_DECISIONS.md)**: Rationale and trade-offs across language choice, temporal lookups, 64-day `dayBlock` dispatch, integer money arithmetic, and CLI portability.
 - **[1,000,000 Orders Scale Benchmark (AC-09)](docs/SCALE_BENCHMARK.md)**: Micro-benchmarks and throughput report (**5.10s / 196,215 orders/sec**).
 - **[Deliverables & Evaluation Guide](docs/DELIVERABLES_AND_EXPECTED_OUTCOMES.md)**: Rubric checklist and Demo Day presentation structure.
 - **[Human-AI Collaboration Log](docs/COLLABORATION_LOG.md)**: Co-design dialogue, tiered Flash subagent workflows, and defect-catching record.
