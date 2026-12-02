@@ -621,160 +621,240 @@
         <span class="verify-badge">15 ADRs · Red→Green→Refactor TDD</span>
       </div>
 
-      <!-- Whiteboard-Style System Design Diagram -->
+      <!-- Draw.io-Style System Design Diagram -->
       <div id="systemDesignDiagram" class="panel whiteboard-panel">
         <div class="panel-card-head" style="margin-bottom:12px;">
           <div>
-            <div class="insp-title">System Architecture Whiteboard</div>
-            <div class="insp-sub">Read-only reference data at boot → pure stateless pipeline → isolated stateful edge &amp; dual entrypoints</div>
+            <div class="insp-title">System Architecture Diagram</div>
+            <div class="insp-sub">Orthogonal flow from JSONL stdin → idempotency gate → pure stateless pipeline → stateful dispatch → stdout</div>
           </div>
-          <span class="badge badge-cyan">Interview Whiteboard View</span>
+          <span class="badge badge-cyan">Architecture Blueprint</span>
         </div>
 
         <div class="whiteboard-canvas-wrap">
-          <svg class="whiteboard-svg" viewBox="0 0 1040 356" role="img" aria-label="Mini Delivery/works System Design Architecture Diagram">
+          <svg class="whiteboard-svg" viewBox="0 0 1120 468" role="img" aria-label="Mini Delivery/works Draw.io-style System Architecture Diagram">
             <defs>
-              <pattern id="wbDotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1" class="wb-grid-dot" />
+              <!-- Classic draw.io minor + major engineering graph paper -->
+              <pattern id="dioGridMinor" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path d="M 20 0 L 0 0 0 20" fill="none" class="dio-grid-minor" />
               </pattern>
-              <marker id="wbArrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--cyan)" />
+              <pattern id="dioGridMajor" width="100" height="100" patternUnits="userSpaceOnUse">
+                <rect width="100" height="100" fill="url(#dioGridMinor)" />
+                <path d="M 100 0 L 0 0 0 100" fill="none" class="dio-grid-major" />
+              </pattern>
+              <!-- Subtle draw.io drop shadow -->
+              <filter id="dioShadow" x="-8%" y="-8%" width="118%" height="122%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.22" />
+              </filter>
+              <!-- Crisp closed arrowheads -->
+              <marker id="dioArr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="var(--text-secondary)" />
               </marker>
-              <marker id="wbArrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)" />
+              <marker id="dioArrCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="var(--cyan)" />
               </marker>
-              <marker id="wbArrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+              <marker id="dioArrEmerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="var(--emerald)" />
               </marker>
-              <marker id="wbArrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--violet)" />
+              <marker id="dioArrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="var(--amber)" />
+              </marker>
+              <marker id="dioArrViolet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="var(--violet)" />
               </marker>
             </defs>
 
-            <!-- Whiteboard dot-grid surface -->
-            <rect x="0" y="0" width="1040" height="356" rx="10" fill="url(#wbDotGrid)" />
+            <!-- Graph-paper canvas -->
+            <rect x="0" y="0" width="1120" height="468" rx="8" fill="url(#dioGridMajor)" />
 
-            <!-- ZONE 1: Reference Data (Top Strip) -->
-            <rect x="16" y="10" width="1008" height="74" rx="10" class="arch-zone zone-parallel" />
-            <text x="30" y="27" class="arch-zone-label accent-cyan-svg">REFERENCE DATA (./data — LOADED ONCE INTO IMMUTABLE DATASTORE · ZERO HARDCODED VALUES)</text>
+            <!-- ===== TOP ORTHOGONAL CACHE-HIT REPLAY PATH ===== -->
+            <path d="M 234 96 L 234 34 L 1043 34 L 1043 106" fill="none" stroke="var(--violet)" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#dioArrViolet)" />
+            <rect x="442" y="21" width="388" height="24" rx="12" class="dio-edge-pill dio-pill-violet" />
+            <text x="636" y="36.5" text-anchor="middle" class="dio-edge-txt accent-violet-svg">YES (Hit) → Replay first output · duplicate: true · 0 capacity</text>
 
-            <rect x="28" y="35" width="176" height="40" rx="6" class="arch-box" />
-            <text x="116" y="52" text-anchor="middle" class="arch-box-title-sm">fees.json</text>
-            <text x="116" y="66" text-anchor="middle" class="arch-box-sub">Lanes, blocks, fuel refs</text>
+            <!-- ===== NODE 1: STDIN ENTRYPOINT ===== -->
+            <g filter="url(#dioShadow)">
+              <rect x="24" y="108" width="122" height="76" rx="7" class="dio-node dio-stroke-emerald" />
+              <path d="M 24 115 Q 24 108 31 108 L 139 108 Q 146 108 146 115 L 146 132 L 24 132 Z" class="dio-hdr-emerald" />
+              <text x="85" y="123.5" text-anchor="middle" class="dio-hdr-txt">cmd/engine · ./run.sh</text>
+              <text x="85" y="152" text-anchor="middle" class="dio-title">STDIN JSONL</text>
+              <text x="85" y="168" text-anchor="middle" class="dio-sub">1 line/order · 196k/s</text>
+            </g>
 
-            <rect x="218" y="35" width="186" height="40" rx="6" class="arch-box" />
-            <text x="311" y="52" text-anchor="middle" class="arch-box-title-sm">provinces &amp; regions</text>
-            <text x="311" y="66" text-anchor="middle" class="arch-box-sub">63 provinces, normalized</text>
+            <!-- Connector: STDIN -> Diamond -->
+            <path d="M 146 146 L 178 146" fill="none" stroke="var(--text-secondary)" stroke-width="1.8" marker-end="url(#dioArr)" />
 
-            <rect x="418" y="35" width="206" height="40" rx="6" class="arch-box box-cyan" />
-            <text x="521" y="52" text-anchor="middle" class="arch-box-title-sm">fuel &amp; capacity boards</text>
-            <text x="521" y="66" text-anchor="middle" class="arch-box-sub">BoardLookup[T] · O(log B)</text>
+            <!-- ===== NODE 2: DECISION DIAMOND (IDEMPOTENCY) ===== -->
+            <g filter="url(#dioShadow)">
+              <polygon points="234,96 288,146 234,196 180,146" class="dio-diamond" />
+              <text x="234" y="142" text-anchor="middle" class="dio-title-sm">Seen</text>
+              <text x="234" y="157" text-anchor="middle" class="dio-title-sm">order_id?</text>
+            </g>
 
-            <rect x="638" y="35" width="188" height="40" rx="6" class="arch-box box-amber" />
-            <text x="732" y="52" text-anchor="middle" class="arch-box-title-sm">mapping.csv</text>
-            <text x="732" y="66" text-anchor="middle" class="arch-box-sub">MergerDate + 63→34 maps</text>
+            <!-- Connector: Diamond (NO) -> Pure Pipeline -->
+            <path d="M 288 146 L 324 146" fill="none" stroke="var(--cyan)" stroke-width="1.8" marker-end="url(#dioArrCyan)" />
+            <rect x="292" y="124" width="28" height="16" rx="4" class="dio-edge-pill dio-pill-cyan" />
+            <text x="306" y="135.5" text-anchor="middle" class="dio-edge-xs accent-cyan-svg">NO</text>
 
-            <rect x="840" y="35" width="172" height="40" rx="6" class="arch-box" />
-            <text x="926" y="52" text-anchor="middle" class="arch-box-title-sm">roads.json</text>
-            <text x="926" y="66" text-anchor="middle" class="arch-box-sub">RoadsDate + graph edges</text>
+            <!-- ===== SWIMLANE A: PURE STATELESS PIPELINE ===== -->
+            <g filter="url(#dioShadow)">
+              <rect x="326" y="72" width="452" height="174" rx="8" class="dio-swimlane dio-stroke-cyan" />
+              <path d="M 326 80 Q 326 72 334 72 L 770 72 Q 778 72 778 80 L 778 100 L 326 100 Z" class="dio-hdr-cyan" />
+              <text x="340" y="90" class="dio-hdr-txt">Pure Stateless Pipeline  (internal/ — zero side effects, zero time.Now())</text>
+            </g>
 
-            <!-- Data feed connectors -->
-            <line x1="463" y1="84" x2="463" y2="100" stroke="var(--cyan)" stroke-width="1.6" stroke-dasharray="3 3" marker-end="url(#wbArrCyan)" />
-            <line x1="878" y1="84" x2="878" y2="100" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="3 3" marker-end="url(#wbArrAmber)" />
+            <!-- 4 Pure Stage Boxes -->
+            <g filter="url(#dioShadow)">
+              <rect x="340" y="114" width="94" height="72" rx="6" class="dio-step" />
+              <text x="387" y="135" text-anchor="middle" class="dio-title-sm">1. Validate</text>
+              <text x="387" y="152" text-anchor="middle" class="dio-sub">AC-04 order</text>
+              <text x="387" y="167" text-anchor="middle" class="dio-mono-accent">interface{}</text>
+            </g>
+            <path d="M 434 150 L 448 150" fill="none" stroke="var(--cyan)" stroke-width="1.7" marker-end="url(#dioArrCyan)" />
 
-            <!-- ZONE 2A: Dual Entrypoints (Left) -->
-            <rect x="16" y="102" width="178" height="160" rx="10" class="arch-zone zone-state" />
-            <text x="28" y="119" class="arch-zone-label accent-emerald-svg">DUAL ENTRYPOINTS</text>
+            <g filter="url(#dioShadow)">
+              <rect x="450" y="114" width="94" height="72" rx="6" class="dio-step" />
+              <text x="497" y="135" text-anchor="middle" class="dio-title-sm">2. Resolve</text>
+              <text x="497" y="152" text-anchor="middle" class="dio-sub">Date gate</text>
+              <text x="497" y="167" text-anchor="middle" class="dio-mono-accent">Old ↔ New</text>
+            </g>
+            <path d="M 544 150 L 558 150" fill="none" stroke="var(--cyan)" stroke-width="1.7" marker-end="url(#dioArrCyan)" />
 
-            <rect x="26" y="128" width="158" height="58" rx="7" class="arch-box box-emerald" />
-            <text x="105" y="147" text-anchor="middle" class="arch-box-title-sm">cmd/engine (./run.sh)</text>
-            <text x="105" y="162" text-anchor="middle" class="arch-box-sub">JSONL stream · 196k/s</text>
-            <text x="105" y="176" text-anchor="middle" class="arch-box-note">Zero time.Now()</text>
+            <g filter="url(#dioShadow)">
+              <rect x="560" y="114" width="94" height="72" rx="6" class="dio-step" />
+              <text x="607" y="135" text-anchor="middle" class="dio-title-sm">3. Route</text>
+              <text x="607" y="152" text-anchor="middle" class="dio-sub">Lane + Graph</text>
+              <text x="607" y="167" text-anchor="middle" class="dio-mono-accent">Lazy Dijkstra</text>
+            </g>
+            <path d="M 654 150 L 668 150" fill="none" stroke="var(--cyan)" stroke-width="1.7" marker-end="url(#dioArrCyan)" />
 
-            <rect x="26" y="196" width="158" height="56" rx="7" class="arch-box box-violet" />
-            <text x="105" y="215" text-anchor="middle" class="arch-box-title-sm">cmd/web (Demo UI)</text>
-            <text x="105" y="230" text-anchor="middle" class="arch-box-sub">ProcessOrderWithTrace</text>
-            <text x="105" y="244" text-anchor="middle" class="arch-box-tag">Isolated from CLI</text>
+            <g filter="url(#dioShadow)">
+              <rect x="670" y="114" width="94" height="72" rx="6" class="dio-step" />
+              <text x="717" y="135" text-anchor="middle" class="dio-title-sm">4. Price</text>
+              <text x="717" y="152" text-anchor="middle" class="dio-sub">Pure int math</text>
+              <text x="717" y="167" text-anchor="middle" class="dio-mono-accent">3 roundings</text>
+            </g>
 
-            <!-- ZONE 2B: Pure Stateless Pipeline (Center) -->
-            <rect x="214" y="102" width="498" height="160" rx="10" class="arch-zone zone-parallel" />
-            <text x="228" y="119" class="arch-zone-label accent-cyan-svg">PURE STATELESS PIPELINE (internal/ — ZERO SIDE EFFECTS)</text>
+            <!-- Shared Normalizer Bar inside Swimlane A -->
+            <rect x="340" y="200" width="424" height="32" rx="6" class="wb-shared-bar" />
+            <text x="552" y="220" text-anchor="middle" class="wb-shared-txt">Shared: normalize.Name (NFC → trim → lowercase → strip 1 prefix · 165 ns)</text>
 
-            <!-- Shared Normalizer Bar -->
-            <rect x="226" y="128" width="474" height="28" rx="6" class="wb-shared-bar" />
-            <text x="463" y="146" text-anchor="middle" class="wb-shared-txt">Single Normalizer: normalize.Name (Unicode NFC → trim/collapse → lowercase → strip 1 prefix · 165 ns)</text>
+            <!-- Connector: Pure Pipeline -> Stateful Dispatch -->
+            <path d="M 778 146 L 816 146" fill="none" stroke="var(--amber)" stroke-width="1.8" marker-end="url(#dioArrAmber)" />
 
-            <!-- 4 Pure Stages -->
-            <rect x="226" y="170" width="104" height="80" rx="7" class="arch-box box-cyan" />
-            <text x="278" y="190" text-anchor="middle" class="arch-box-title-sm">1. Validate</text>
-            <text x="278" y="206" text-anchor="middle" class="arch-box-sub">AC-04 order</text>
-            <text x="278" y="221" text-anchor="middle" class="arch-box-sub">both from &amp; to</text>
-            <text x="278" y="237" text-anchor="middle" class="arch-box-note">interface{} JSON</text>
+            <!-- ===== SWIMLANE B: STATEFUL EDGE ===== -->
+            <g filter="url(#dioShadow)">
+              <rect x="818" y="72" width="144" height="174" rx="8" class="dio-swimlane dio-stroke-amber" />
+              <path d="M 818 80 Q 818 72 826 72 L 954 72 Q 962 72 962 80 L 962 100 L 818 100 Z" class="dio-hdr-amber" />
+              <text x="890" y="90" text-anchor="middle" class="dio-hdr-txt">Stateful Edge</text>
 
-            <rect x="348" y="170" width="104" height="80" rx="7" class="arch-box box-cyan" />
-            <text x="400" y="190" text-anchor="middle" class="arch-box-title-sm">2. Resolve</text>
-            <text x="400" y="206" text-anchor="middle" class="arch-box-sub">created_at gate</text>
-            <text x="400" y="221" text-anchor="middle" class="arch-box-sub">Old ↔ New addr</text>
-            <text x="400" y="237" text-anchor="middle" class="arch-box-note">+ old Depot</text>
+              <rect x="830" y="114" width="120" height="72" rx="6" class="dio-step dio-step-amber" />
+              <text x="890" y="135" text-anchor="middle" class="dio-title-sm">5. Dispatch</text>
+              <text x="890" y="152" text-anchor="middle" class="dio-sub">64-day dayBlock</text>
+              <text x="890" y="167" text-anchor="middle" class="dio-sub">Merger clamp</text>
 
-            <rect x="470" y="170" width="104" height="80" rx="7" class="arch-box box-cyan" />
-            <text x="522" y="190" text-anchor="middle" class="arch-box-title-sm">3. Route</text>
-            <text x="522" y="206" text-anchor="middle" class="arch-box-sub">Lane (AC-01)</text>
-            <text x="522" y="221" text-anchor="middle" class="arch-box-sub">Lazy Dijkstra</text>
-            <text x="522" y="237" text-anchor="middle" class="arch-box-note">min|max cache</text>
+              <rect x="830" y="200" width="120" height="32" rx="6" class="dio-step dio-step-violet" />
+              <text x="890" y="220" text-anchor="middle" class="dio-title-xs">Cache Write []byte</text>
+            </g>
+            <path d="M 890 186 L 890 198" fill="none" stroke="var(--violet)" stroke-width="1.5" marker-end="url(#dioArrViolet)" />
 
-            <rect x="592" y="170" width="108" height="80" rx="7" class="arch-box box-cyan" />
-            <text x="646" y="190" text-anchor="middle" class="arch-box-title-sm">4. Price</text>
-            <text x="646" y="206" text-anchor="middle" class="arch-box-sub">ceil(L·W·H/5)</text>
-            <text x="646" y="221" text-anchor="middle" class="arch-box-sub">base + fuel %</text>
-            <text x="646" y="237" text-anchor="middle" class="arch-box-note">Pure int math</text>
+            <!-- Connector: Stateful Edge -> STDOUT -->
+            <path d="M 962 146 L 988 146" fill="none" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#dioArrEmerald)" />
 
-            <!-- Stage arrows -->
-            <line x1="184" y1="157" x2="212" y2="157" stroke="var(--emerald)" stroke-width="2" marker-end="url(#wbArrEmerald)" />
-            <line x1="184" y1="224" x2="212" y2="224" stroke="var(--violet)" stroke-width="1.6" stroke-dasharray="3 2" marker-end="url(#wbArrViolet)" />
-            <line x1="330" y1="210" x2="346" y2="210" stroke="var(--cyan)" stroke-width="1.8" marker-end="url(#wbArrCyan)" />
-            <line x1="452" y1="210" x2="468" y2="210" stroke="var(--cyan)" stroke-width="1.8" marker-end="url(#wbArrCyan)" />
-            <line x1="574" y1="210" x2="590" y2="210" stroke="var(--cyan)" stroke-width="1.8" marker-end="url(#wbArrCyan)" />
+            <!-- ===== NODE 3: STDOUT OUTPUT ===== -->
+            <g filter="url(#dioShadow)">
+              <rect x="990" y="108" width="106" height="76" rx="7" class="dio-node dio-stroke-emerald" />
+              <path d="M 990 115 Q 990 108 997 108 L 1089 108 Q 1096 108 1096 115 L 1096 132 L 990 132 Z" class="dio-hdr-emerald" />
+              <text x="1043" y="123.5" text-anchor="middle" class="dio-hdr-txt">STDOUT</text>
+              <text x="1043" y="152" text-anchor="middle" class="dio-title">JSONL Quote</text>
+              <text x="1043" y="168" text-anchor="middle" class="dio-sub">exact integers</text>
+            </g>
 
-            <!-- ZONE 2C: Stateful Edge (Right) -->
-            <rect x="732" y="102" width="292" height="160" rx="10" class="arch-zone zone-ordered" />
-            <text x="746" y="119" class="arch-zone-label accent-amber-svg">STATEFUL EDGE (ALL MUTATION ISOLATED HERE)</text>
+            <!-- ===== BOTTOM ROW: ISOLATED WEB UI + CYLINDER DATA STORES ===== -->
 
-            <rect x="744" y="128" width="268" height="60" rx="7" class="arch-box box-amber" />
-            <text x="878" y="147" text-anchor="middle" class="arch-box-title-sm">5. Dispatch (64-Day dayBlock)</text>
-            <text x="878" y="162" text-anchor="middle" class="arch-box-sub">touched uint64 · rems[64] · maxRem</text>
-            <text x="878" y="177" text-anchor="middle" class="arch-box-sub">Merger hub switch + DayAllowed hook</text>
+            <!-- Bottom 1: Isolated cmd/web -->
+            <g filter="url(#dioShadow)">
+              <rect x="24" y="304" width="132" height="106" rx="7" class="dio-node dio-stroke-violet" />
+              <path d="M 24 311 Q 24 304 31 304 L 149 304 Q 156 304 156 311 L 156 328 L 24 328 Z" class="dio-hdr-violet" />
+              <text x="90" y="319.5" text-anchor="middle" class="dio-hdr-txt">cmd/web · Demo UI</text>
+              <text x="90" y="350" text-anchor="middle" class="dio-title-xs">Traced Sandbox</text>
+              <text x="90" y="367" text-anchor="middle" class="dio-sub">Dry-run overrides</text>
+              <text x="90" y="384" text-anchor="middle" class="dio-sub">Isolated from CLI</text>
+            </g>
 
-            <rect x="744" y="198" width="268" height="54" rx="7" class="arch-box box-violet" />
-            <text x="878" y="217" text-anchor="middle" class="arch-box-title-sm">Idempotency Cache (AC-08)</text>
-            <text x="878" y="232" text-anchor="middle" class="arch-box-sub">map[order_id][]byte · zero GC pointers</text>
-            <text x="878" y="245" text-anchor="middle" class="arch-box-tag">Seen ID? Instant replay (duplicate: true)</text>
+            <!-- Bottom 2: Cylinder — Dedupe Cache -->
+            <g filter="url(#dioShadow)">
+              <path d="M 180 318 L 180 396 A 54 12 0 0 0 288 396 L 288 318 Z" class="dio-cyl-body dio-stroke-violet" />
+              <ellipse cx="234" cy="318" rx="54" ry="12" class="dio-cyl-top dio-stroke-violet" />
+              <text x="234" y="352" text-anchor="middle" class="dio-title-sm">Dedupe Cache</text>
+              <text x="234" y="369" text-anchor="middle" class="dio-sub">map[id][]byte</text>
+              <text x="234" y="385" text-anchor="middle" class="dio-sub">0 GC pointers</text>
+            </g>
 
-            <!-- Center -> Right & Dispatch -> Cache arrows -->
-            <line x1="700" y1="196" x2="742" y2="158" stroke="var(--amber)" stroke-width="2" marker-end="url(#wbArrAmber)" />
-            <line x1="878" y1="188" x2="878" y2="196" stroke="var(--violet)" stroke-width="1.8" marker-end="url(#wbArrViolet)" />
+            <!-- Straight vertical lookup: Dedupe Cache -> Diamond -->
+            <path d="M 234 306 L 234 198" fill="none" stroke="var(--violet)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#dioArrViolet)" />
 
-            <!-- ZONE 3: Bottom Guarantee Strip + Output -->
-            <rect x="16" y="278" width="696" height="64" rx="10" class="arch-box" />
-            <text x="32" y="297" class="arch-zone-label accent-cyan-svg">HARD GUARANTEES BUILT INTO THE ARCHITECTURE</text>
+            <!-- Dashed elbow with draw.io jump arc: cmd/web -> Pure Pipeline -->
+            <path d="M 90 304 L 90 268 L 228 268 A 6 6 0 0 1 240 268 L 368 268 L 368 248" fill="none" stroke="var(--violet)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#dioArrViolet)" />
+            <rect x="98" y="258" width="114" height="18" rx="4" class="dio-edge-pill dio-pill-violet" />
+            <text x="155" y="270" text-anchor="middle" class="dio-edge-xs accent-violet-svg">Reuses internal/</text>
 
-            <rect x="30" y="306" width="158" height="26" rx="5" class="wb-chip" />
-            <text x="109" y="323" text-anchor="middle" class="wb-chip-txt">Zero System Clock</text>
+            <!-- Bottom 3: Immutable DataStore Cylinder + Files Card -->
+            <g filter="url(#dioShadow)">
+              <rect x="326" y="304" width="452" height="106" rx="8" class="dio-node dio-stroke-cyan" />
+              <!-- Embedded Cylinder icon on left -->
+              <path d="M 344 330 L 344 388 A 28 8 0 0 0 400 388 L 400 330 Z" class="dio-cyl-body dio-stroke-cyan" />
+              <ellipse cx="372" cy="330" rx="28" ry="8" class="dio-cyl-top dio-stroke-cyan" />
+              <text x="372" y="365" text-anchor="middle" class="dio-title-xs">./data</text>
+              <!-- Structured immutable data pills -->
+              <text x="418" y="326" class="dio-title-sm">Immutable DataStore (Loaded Once at Boot)</text>
+              <rect x="418" y="338" width="92" height="24" rx="4" class="wb-chip" />
+              <text x="464" y="353.5" text-anchor="middle" class="dio-sub">fees.json</text>
+              <rect x="518" y="338" width="124" height="24" rx="4" class="wb-chip" />
+              <text x="580" y="353.5" text-anchor="middle" class="dio-sub">provinces/regions</text>
+              <rect x="650" y="338" width="114" height="24" rx="4" class="wb-chip" />
+              <text x="707" y="353.5" text-anchor="middle" class="dio-sub">mapping.csv</text>
 
-            <rect x="198" y="306" width="160" height="26" rx="5" class="wb-chip" />
-            <text x="278" y="323" text-anchor="middle" class="wb-chip-txt">Pure Integer Money</text>
+              <rect x="418" y="370" width="154" height="24" rx="4" class="wb-chip" />
+              <text x="495" y="385.5" text-anchor="middle" class="dio-sub">roads.json (RoadsDate)</text>
+              <rect x="580" y="370" width="184" height="24" rx="4" class="wb-chip" />
+              <text x="672" y="385.5" text-anchor="middle" class="dio-sub">BoardLookup[T] (fuel &amp; cap)</text>
+            </g>
 
-            <rect x="368" y="306" width="162" height="26" rx="5" class="wb-chip" />
-            <text x="449" y="323" text-anchor="middle" class="wb-chip-txt">5.10s / 1M Orders</text>
+            <!-- Straight vertical read-only arrow: DataStore -> Pipeline -->
+            <path d="M 552 304 L 552 248" fill="none" stroke="var(--cyan)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#dioArrCyan)" />
+            <rect x="494" y="267" width="116" height="18" rx="4" class="dio-edge-pill dio-pill-cyan" />
+            <text x="552" y="279" text-anchor="middle" class="dio-edge-xs accent-cyan-svg">Read-only lookups</text>
 
-            <rect x="540" y="306" width="158" height="26" rx="5" class="wb-chip" />
-            <text x="619" y="323" text-anchor="middle" class="wb-chip-txt">100% Data-Driven</text>
+            <!-- Bottom 4: Cylinder — Hub Calendar (dayBlock) -->
+            <g filter="url(#dioShadow)">
+              <path d="M 826 318 L 826 396 A 64 12 0 0 0 954 396 L 954 318 Z" class="dio-cyl-body dio-stroke-amber" />
+              <ellipse cx="890" cy="318" rx="64" ry="12" class="dio-cyl-top dio-stroke-amber" />
+              <text x="890" y="352" text-anchor="middle" class="dio-title-sm">Hub Calendar</text>
+              <text x="890" y="369" text-anchor="middle" class="dio-sub">dayBlock [64]int</text>
+              <text x="890" y="385" text-anchor="middle" class="dio-sub">uint64 + maxRem</text>
+            </g>
 
-            <!-- Final Output Box -->
-            <rect x="732" y="278" width="292" height="64" rx="10" class="arch-box box-emerald" />
-            <text x="878" y="303" text-anchor="middle" class="arch-box-title">STDOUT · JSONL Quote / Rejection</text>
-            <text x="878" y="321" text-anchor="middle" class="arch-box-sub">1 line in → 1 line out · exact integer JSON</text>
-            <line x1="878" y1="252" x2="878" y2="276" stroke="var(--emerald)" stroke-width="2" marker-end="url(#wbArrEmerald)" />
+            <!-- Vertical R/W arrow: Dispatch <-> Hub Calendar -->
+            <path d="M 890 246 L 890 304" fill="none" stroke="var(--amber)" stroke-width="1.8" marker-end="url(#dioArrAmber)" />
+            <rect x="854" y="267" width="72" height="18" rx="4" class="dio-edge-pill dio-pill-amber" />
+            <text x="890" y="279" text-anchor="middle" class="dio-edge-xs accent-amber-svg">Reserve kg</text>
+
+            <!-- Bottom orthogonal write-back bus: Cache Write -> Dedupe Cache (zero crossings!) -->
+            <path d="M 950 216 L 976 216 L 976 442 L 234 442 L 234 410" fill="none" stroke="var(--violet)" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#dioArrViolet)" />
+            <rect x="524" y="431" width="160" height="20" rx="10" class="dio-edge-pill dio-pill-violet" />
+            <text x="604" y="444.5" text-anchor="middle" class="dio-edge-xs accent-violet-svg">Store first-seen JSON bytes</text>
+
+            <!-- Bottom 5: Guarantees Callout Card -->
+            <g filter="url(#dioShadow)">
+              <rect x="990" y="304" width="106" height="106" rx="7" class="dio-node" />
+              <path d="M 990 311 Q 990 304 997 304 L 1089 304 Q 1096 304 1096 311 L 1096 328 L 990 328 Z" class="dio-hdr-neutral" />
+              <text x="1043" y="319.5" text-anchor="middle" class="dio-hdr-txt">Guarantees</text>
+              <text x="1043" y="347" text-anchor="middle" class="dio-sub">✓ Zero clock</text>
+              <text x="1043" y="365" text-anchor="middle" class="dio-sub">✓ Int money</text>
+              <text x="1043" y="383" text-anchor="middle" class="dio-sub">✓ 5.10s / 1M</text>
+              <text x="1043" y="401" text-anchor="middle" class="dio-sub">✓ Data-driven</text>
+            </g>
           </svg>
         </div>
       </div>

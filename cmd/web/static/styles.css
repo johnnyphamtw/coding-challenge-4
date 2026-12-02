@@ -1441,7 +1441,7 @@ code {
   font-weight: 600;
 }
 
-/* --- Page 5: Whiteboard System Design Diagram & ADR Cards --- */
+/* --- Page 5: Draw.io-Style System Design Diagram & ADR Cards --- */
 .whiteboard-panel {
   padding: 18px 20px;
 }
@@ -1450,21 +1450,123 @@ code {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px;
+  padding: 10px;
   overflow-x: auto;
 }
 
 .whiteboard-svg {
   width: 100%;
-  min-width: 820px;
+  min-width: 860px;
   height: auto;
   display: block;
 }
 
-.wb-grid-dot {
-  fill: var(--border-strong);
+.dio-grid-minor {
+  stroke: var(--border);
+  stroke-width: 0.6;
+  opacity: 0.35;
+}
+.dio-grid-major {
+  stroke: var(--border-strong);
+  stroke-width: 0.9;
   opacity: 0.45;
 }
+
+.dio-node,
+.dio-swimlane {
+  fill: var(--bg-panel);
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
+}
+.dio-step {
+  fill: var(--bg-card);
+  stroke: var(--cyan-border);
+  stroke-width: 1.25;
+}
+.dio-step-amber { stroke: var(--amber-border); }
+.dio-step-violet { stroke: var(--violet-border); }
+
+.dio-stroke-cyan { stroke: var(--cyan-border); }
+.dio-stroke-emerald { stroke: var(--emerald-border); }
+.dio-stroke-amber { stroke: var(--amber-border); }
+.dio-stroke-violet { stroke: var(--violet-border); }
+
+.dio-hdr-cyan { fill: var(--cyan-bg); }
+.dio-hdr-emerald { fill: var(--emerald-bg); }
+.dio-hdr-amber { fill: var(--amber-bg); }
+.dio-hdr-violet { fill: var(--violet-bg); }
+.dio-hdr-neutral { fill: var(--hover-tint); }
+
+.dio-hdr-txt {
+  fill: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.dio-diamond {
+  fill: var(--amber-bg);
+  stroke: var(--amber);
+  stroke-width: 1.6;
+}
+
+.dio-cyl-body {
+  fill: var(--bg-panel);
+  stroke-width: 1.4;
+}
+.dio-cyl-top {
+  fill: var(--bg-card);
+  stroke-width: 1.4;
+}
+
+.dio-title {
+  fill: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.dio-title-sm {
+  fill: var(--text-primary);
+  font-size: 11.8px;
+  font-weight: 700;
+}
+.dio-title-xs {
+  fill: var(--text-primary);
+  font-size: 10.8px;
+  font-weight: 700;
+}
+.dio-sub {
+  fill: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.dio-mono-accent {
+  fill: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 9.8px;
+  font-weight: 600;
+}
+
+.dio-edge-pill {
+  fill: var(--bg-panel);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.dio-pill-cyan { stroke: var(--cyan-border); }
+.dio-pill-amber { stroke: var(--amber-border); }
+.dio-pill-violet { stroke: var(--violet-border); }
+
+.dio-edge-txt {
+  font-family: var(--font-mono);
+  font-size: 10.2px;
+  font-weight: 600;
+}
+.dio-edge-xs {
+  font-family: var(--font-mono);
+  font-size: 9.4px;
+  font-weight: 600;
+}
+.accent-violet-svg { fill: var(--violet-text); }
 
 .wb-shared-bar {
   fill: var(--cyan-bg);
@@ -1483,13 +1585,6 @@ code {
   fill: var(--bg-card);
   stroke: var(--border-strong);
   stroke-width: 1;
-}
-
-.wb-chip-txt {
-  fill: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
 }
 
 .adr-grid {
