@@ -616,15 +616,173 @@
       <div class="page-header-row">
         <div>
           <h1 class="page-title">System Design, Trade-Offs &amp; Working with AI</h1>
-          <p class="page-sub">Key Architecture Decision Records (ADR-01..ADR-15), human-AI co-design verification, real AI defects caught, and live rule-change readiness.</p>
+          <p class="page-sub">The whiteboard view of how our engine actually ticks, why we made each engineering bet, and how we kept AI honest.</p>
         </div>
         <span class="verify-badge">15 ADRs · Red→Green→Refactor TDD</span>
       </div>
 
+      <!-- Whiteboard-Style System Design Diagram -->
+      <div id="systemDesignDiagram" class="panel whiteboard-panel">
+        <div class="panel-card-head" style="margin-bottom:12px;">
+          <div>
+            <div class="insp-title">System Architecture Whiteboard</div>
+            <div class="insp-sub">Read-only reference data at boot → pure stateless pipeline → isolated stateful edge &amp; dual entrypoints</div>
+          </div>
+          <span class="badge badge-cyan">Interview Whiteboard View</span>
+        </div>
+
+        <div class="whiteboard-canvas-wrap">
+          <svg class="whiteboard-svg" viewBox="0 0 1040 356" role="img" aria-label="Mini Delivery/works System Design Architecture Diagram">
+            <defs>
+              <pattern id="wbDotGrid" width="18" height="18" patternUnits="userSpaceOnUse">
+                <circle cx="2" cy="2" r="1" class="wb-grid-dot" />
+              </pattern>
+              <marker id="wbArrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--cyan)" />
+              </marker>
+              <marker id="wbArrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)" />
+              </marker>
+              <marker id="wbArrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+              </marker>
+              <marker id="wbArrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--violet)" />
+              </marker>
+            </defs>
+
+            <!-- Whiteboard dot-grid surface -->
+            <rect x="0" y="0" width="1040" height="356" rx="10" fill="url(#wbDotGrid)" />
+
+            <!-- ZONE 1: Reference Data (Top Strip) -->
+            <rect x="16" y="10" width="1008" height="74" rx="10" class="arch-zone zone-parallel" />
+            <text x="30" y="27" class="arch-zone-label accent-cyan-svg">REFERENCE DATA (./data — LOADED ONCE INTO IMMUTABLE DATASTORE · ZERO HARDCODED VALUES)</text>
+
+            <rect x="28" y="35" width="176" height="40" rx="6" class="arch-box" />
+            <text x="116" y="52" text-anchor="middle" class="arch-box-title-sm">fees.json</text>
+            <text x="116" y="66" text-anchor="middle" class="arch-box-sub">Lanes, blocks, fuel refs</text>
+
+            <rect x="218" y="35" width="186" height="40" rx="6" class="arch-box" />
+            <text x="311" y="52" text-anchor="middle" class="arch-box-title-sm">provinces &amp; regions</text>
+            <text x="311" y="66" text-anchor="middle" class="arch-box-sub">63 provinces, normalized</text>
+
+            <rect x="418" y="35" width="206" height="40" rx="6" class="arch-box box-cyan" />
+            <text x="521" y="52" text-anchor="middle" class="arch-box-title-sm">fuel &amp; capacity boards</text>
+            <text x="521" y="66" text-anchor="middle" class="arch-box-sub">BoardLookup[T] · O(log B)</text>
+
+            <rect x="638" y="35" width="188" height="40" rx="6" class="arch-box box-amber" />
+            <text x="732" y="52" text-anchor="middle" class="arch-box-title-sm">mapping.csv</text>
+            <text x="732" y="66" text-anchor="middle" class="arch-box-sub">MergerDate + 63→34 maps</text>
+
+            <rect x="840" y="35" width="172" height="40" rx="6" class="arch-box" />
+            <text x="926" y="52" text-anchor="middle" class="arch-box-title-sm">roads.json</text>
+            <text x="926" y="66" text-anchor="middle" class="arch-box-sub">RoadsDate + graph edges</text>
+
+            <!-- Data feed connectors -->
+            <line x1="463" y1="84" x2="463" y2="100" stroke="var(--cyan)" stroke-width="1.6" stroke-dasharray="3 3" marker-end="url(#wbArrCyan)" />
+            <line x1="878" y1="84" x2="878" y2="100" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="3 3" marker-end="url(#wbArrAmber)" />
+
+            <!-- ZONE 2A: Dual Entrypoints (Left) -->
+            <rect x="16" y="102" width="178" height="160" rx="10" class="arch-zone zone-state" />
+            <text x="28" y="119" class="arch-zone-label accent-emerald-svg">DUAL ENTRYPOINTS</text>
+
+            <rect x="26" y="128" width="158" height="58" rx="7" class="arch-box box-emerald" />
+            <text x="105" y="147" text-anchor="middle" class="arch-box-title-sm">cmd/engine (./run.sh)</text>
+            <text x="105" y="162" text-anchor="middle" class="arch-box-sub">JSONL stream · 196k/s</text>
+            <text x="105" y="176" text-anchor="middle" class="arch-box-note">Zero time.Now()</text>
+
+            <rect x="26" y="196" width="158" height="56" rx="7" class="arch-box box-violet" />
+            <text x="105" y="215" text-anchor="middle" class="arch-box-title-sm">cmd/web (Demo UI)</text>
+            <text x="105" y="230" text-anchor="middle" class="arch-box-sub">ProcessOrderWithTrace</text>
+            <text x="105" y="244" text-anchor="middle" class="arch-box-tag">Isolated from CLI</text>
+
+            <!-- ZONE 2B: Pure Stateless Pipeline (Center) -->
+            <rect x="214" y="102" width="498" height="160" rx="10" class="arch-zone zone-parallel" />
+            <text x="228" y="119" class="arch-zone-label accent-cyan-svg">PURE STATELESS PIPELINE (internal/ — ZERO SIDE EFFECTS)</text>
+
+            <!-- Shared Normalizer Bar -->
+            <rect x="226" y="128" width="474" height="28" rx="6" class="wb-shared-bar" />
+            <text x="463" y="146" text-anchor="middle" class="wb-shared-txt">Single Normalizer: normalize.Name (Unicode NFC → trim/collapse → lowercase → strip 1 prefix · 165 ns)</text>
+
+            <!-- 4 Pure Stages -->
+            <rect x="226" y="170" width="104" height="80" rx="7" class="arch-box box-cyan" />
+            <text x="278" y="190" text-anchor="middle" class="arch-box-title-sm">1. Validate</text>
+            <text x="278" y="206" text-anchor="middle" class="arch-box-sub">AC-04 order</text>
+            <text x="278" y="221" text-anchor="middle" class="arch-box-sub">both from &amp; to</text>
+            <text x="278" y="237" text-anchor="middle" class="arch-box-note">interface{} JSON</text>
+
+            <rect x="348" y="170" width="104" height="80" rx="7" class="arch-box box-cyan" />
+            <text x="400" y="190" text-anchor="middle" class="arch-box-title-sm">2. Resolve</text>
+            <text x="400" y="206" text-anchor="middle" class="arch-box-sub">created_at gate</text>
+            <text x="400" y="221" text-anchor="middle" class="arch-box-sub">Old ↔ New addr</text>
+            <text x="400" y="237" text-anchor="middle" class="arch-box-note">+ old Depot</text>
+
+            <rect x="470" y="170" width="104" height="80" rx="7" class="arch-box box-cyan" />
+            <text x="522" y="190" text-anchor="middle" class="arch-box-title-sm">3. Route</text>
+            <text x="522" y="206" text-anchor="middle" class="arch-box-sub">Lane (AC-01)</text>
+            <text x="522" y="221" text-anchor="middle" class="arch-box-sub">Lazy Dijkstra</text>
+            <text x="522" y="237" text-anchor="middle" class="arch-box-note">min|max cache</text>
+
+            <rect x="592" y="170" width="108" height="80" rx="7" class="arch-box box-cyan" />
+            <text x="646" y="190" text-anchor="middle" class="arch-box-title-sm">4. Price</text>
+            <text x="646" y="206" text-anchor="middle" class="arch-box-sub">ceil(L·W·H/5)</text>
+            <text x="646" y="221" text-anchor="middle" class="arch-box-sub">base + fuel %</text>
+            <text x="646" y="237" text-anchor="middle" class="arch-box-note">Pure int math</text>
+
+            <!-- Stage arrows -->
+            <line x1="184" y1="157" x2="212" y2="157" stroke="var(--emerald)" stroke-width="2" marker-end="url(#wbArrEmerald)" />
+            <line x1="184" y1="224" x2="212" y2="224" stroke="var(--violet)" stroke-width="1.6" stroke-dasharray="3 2" marker-end="url(#wbArrViolet)" />
+            <line x1="330" y1="210" x2="346" y2="210" stroke="var(--cyan)" stroke-width="1.8" marker-end="url(#wbArrCyan)" />
+            <line x1="452" y1="210" x2="468" y2="210" stroke="var(--cyan)" stroke-width="1.8" marker-end="url(#wbArrCyan)" />
+            <line x1="574" y1="210" x2="590" y2="210" stroke="var(--cyan)" stroke-width="1.8" marker-end="url(#wbArrCyan)" />
+
+            <!-- ZONE 2C: Stateful Edge (Right) -->
+            <rect x="732" y="102" width="292" height="160" rx="10" class="arch-zone zone-ordered" />
+            <text x="746" y="119" class="arch-zone-label accent-amber-svg">STATEFUL EDGE (ALL MUTATION ISOLATED HERE)</text>
+
+            <rect x="744" y="128" width="268" height="60" rx="7" class="arch-box box-amber" />
+            <text x="878" y="147" text-anchor="middle" class="arch-box-title-sm">5. Dispatch (64-Day dayBlock)</text>
+            <text x="878" y="162" text-anchor="middle" class="arch-box-sub">touched uint64 · rems[64] · maxRem</text>
+            <text x="878" y="177" text-anchor="middle" class="arch-box-sub">Merger hub switch + DayAllowed hook</text>
+
+            <rect x="744" y="198" width="268" height="54" rx="7" class="arch-box box-violet" />
+            <text x="878" y="217" text-anchor="middle" class="arch-box-title-sm">Idempotency Cache (AC-08)</text>
+            <text x="878" y="232" text-anchor="middle" class="arch-box-sub">map[order_id][]byte · zero GC pointers</text>
+            <text x="878" y="245" text-anchor="middle" class="arch-box-tag">Seen ID? Instant replay (duplicate: true)</text>
+
+            <!-- Center -> Right & Dispatch -> Cache arrows -->
+            <line x1="700" y1="196" x2="742" y2="158" stroke="var(--amber)" stroke-width="2" marker-end="url(#wbArrAmber)" />
+            <line x1="878" y1="188" x2="878" y2="196" stroke="var(--violet)" stroke-width="1.8" marker-end="url(#wbArrViolet)" />
+
+            <!-- ZONE 3: Bottom Guarantee Strip + Output -->
+            <rect x="16" y="278" width="696" height="64" rx="10" class="arch-box" />
+            <text x="32" y="297" class="arch-zone-label accent-cyan-svg">HARD GUARANTEES BUILT INTO THE ARCHITECTURE</text>
+
+            <rect x="30" y="306" width="158" height="26" rx="5" class="wb-chip" />
+            <text x="109" y="323" text-anchor="middle" class="wb-chip-txt">Zero System Clock</text>
+
+            <rect x="198" y="306" width="160" height="26" rx="5" class="wb-chip" />
+            <text x="278" y="323" text-anchor="middle" class="wb-chip-txt">Pure Integer Money</text>
+
+            <rect x="368" y="306" width="162" height="26" rx="5" class="wb-chip" />
+            <text x="449" y="323" text-anchor="middle" class="wb-chip-txt">5.10s / 1M Orders</text>
+
+            <rect x="540" y="306" width="158" height="26" rx="5" class="wb-chip" />
+            <text x="619" y="323" text-anchor="middle" class="wb-chip-txt">100% Data-Driven</text>
+
+            <!-- Final Output Box -->
+            <rect x="732" y="278" width="292" height="64" rx="10" class="arch-box box-emerald" />
+            <text x="878" y="303" text-anchor="middle" class="arch-box-title">STDOUT · JSONL Quote / Rejection</text>
+            <text x="878" y="321" text-anchor="middle" class="arch-box-sub">1 line in → 1 line out · exact integer JSON</text>
+            <line x1="878" y1="252" x2="878" y2="276" stroke="var(--emerald)" stroke-width="2" marker-end="url(#wbArrEmerald)" />
+          </svg>
+        </div>
+      </div>
+
       <!-- Section 1: Flagship Architectural Trade-Offs -->
-      <div class="section-row" style="margin-bottom:10px;">
-        <span class="section-eyebrow">KEY SYSTEM DESIGN TRADE-OFFS (ADRS)</span>
-        <span class="muted" style="font-size:11.5px;">Why we chose this design &amp; what we consciously accepted</span>
+      <div class="section-row" style="margin-top:16px; margin-bottom:10px;">
+        <span class="section-eyebrow">KEY SYSTEM DESIGN CHOICES &amp; TRADE-OFFS (ADRS)</span>
+        <span class="muted" style="font-size:11.5px;">Plain-English breakdown of what we built, what we skipped, and why</span>
       </div>
 
       <div class="adr-grid">
@@ -633,8 +791,9 @@
             <span class="badge badge-cyan">ADR-01 &amp; 03</span>
             <strong>Go Sequential Streaming CLI</strong>
           </div>
-          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Python (too slow), Rust (higher edit friction), CLI goroutine pool</div>
-          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> Single-core CLI avoids sync overhead exceeding 1.89 µs/order; delivers <strong>5.10s / 1M</strong> with zero concurrency bugs.</div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> One boringly fast single-threaded conveyor belt in Go—reads one JSON line, prices it, books hub capacity, and streams it straight back out.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Python (too sluggish for 1M), Rust (borrow-checker speed bump during a 10-min live edit), and a CLI goroutine pool.</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> It only uses 1 CPU core—because coordinating goroutines would cost more than the <strong>1.89 µs</strong> each order takes!</div>
         </div>
 
         <div class="adr-card">
@@ -642,26 +801,29 @@
             <span class="badge badge-emerald">ADR-11</span>
             <strong>64-Day Bitmask <code>dayBlock</code> Calendar</strong>
           </div>
-          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Naive scan (O(N²)), global <code>firstAvailable</code> pointer, segment tree</div>
-          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> ~528 B per 64-day block in exchange for mathematically sound skipping, Merger Day clamping, and 196k ops/s.</div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> Groups every hub's calendar into 64-day Lego blocks with a <code>uint64</code> bitmask and exact <code>maxRem</code>. If a whole block can't fit your parcel, we leap over all 64 days in one CPU instruction.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Naive day-by-day scanning (O(N²)), a global <code>firstAvailable</code> shortcut (bit us with a partial-fill bug!), and a heavy segment tree.</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> ~528 bytes per touched 64-day block in exchange for zero false skips, Merger Day clamping, and <strong>196k orders/sec</strong>.</div>
         </div>
 
         <div class="adr-card">
           <div class="adr-head">
             <span class="badge badge-amber">ADR-04 &amp; 05</span>
-            <strong>Unified <code>BoardLookup[T]</code> &amp; Zero Clock</strong>
+            <strong>One <code>BoardLookup[T]</code> &amp; No Wall Clock</strong>
           </div>
-          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Separate fuel/capacity lookups, hardcoded dates, wall-clock checks</div>
-          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> O(log B) binary search per lookup; guarantees identical temporal semantics and zero <code>time.Now()</code> in CLI.</div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> One generic time-machine lookup shared by fuel prices and hub capacities. The engine literally never checks what day it is today—the order's <code>created_at</code> runs the show.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Copy-pasted fuel vs. capacity lookups, hardcoded <code>2025-07-01</code> dates, and any <code>time.Now()</code> calls in the CLI.</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> A tiny O(log B) binary search per lookup—in exchange for 100% deterministic replays on any judge dataset.</div>
         </div>
 
         <div class="adr-card">
           <div class="adr-head">
             <span class="badge badge-cyan">ADR-07</span>
-            <strong>Lazy Dijkstra vs. Floyd-Warshall</strong>
+            <strong>Lazy Dijkstra + Symmetric Cache</strong>
           </div>
-          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Uncached Dijkstra, upfront O(V³) APSP in CLI</div>
-          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> First unique pair pays Dijkstra; symmetric <code>min|max</code> cache gives O(1) thereafter (switch to APSP in multi-goroutine server).</div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> Min-heap shortest path that solves a depot pair once and caches it under sorted key <code>min|max</code>—so computing A→B gives us B→A for free.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Re-running Dijkstra on every parcel (ouch), or upfront O(V³) Floyd-Warshall in the single-run CLI.</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> The very first order on a new route pays Dijkstra; every repeat hits O(1) cache (and we flip to Floyd-Warshall in the 20M multi-machine tier).</div>
         </div>
 
         <div class="adr-card">
@@ -669,39 +831,41 @@
             <span class="badge badge-violet">ADR-09 &amp; 13</span>
             <strong>Untyped <code>RawOrder</code> &amp; Raw-Byte Cache</strong>
           </div>
-          <div class="adr-row"><span class="adr-lbl">Rejected:</span> Typed <code>*int</code> JSON fields, caching <code>QuoteOutput</code> structs</div>
-          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> Small unmarshal boxing preserves strict AC-04 error order; <code>[]byte</code> cache avoids 10M GC pointers at 1M orders.</div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> Accepts weird JSON weights (like <code>"1500"</code> or <code>true</code>) as <code>interface{}</code> so AC-04 errors fire in strict priority order, and caches finished quotes as flat <code>[]byte</code> JSON.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Strict <code>*int</code> JSON fields (would crash before <code>NO_PRICE_BOARD</code>!) and caching Go structs (10M GC pointers at 1M orders!).</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> Duplicates spend ~240 ns flipping <code>duplicate: true</code>, while 1M unique orders sail through with minimal GC pauses.</div>
         </div>
 
         <div class="adr-card">
           <div class="adr-head">
             <span class="badge badge-emerald">ADR-12 &amp; 14</span>
-            <strong>Integer Money &amp; Dual-Path Tracing</strong>
+            <strong>Whole-Number Money &amp; Isolated Web UI</strong>
           </div>
-          <div class="adr-row"><span class="adr-lbl">Rejected:</span> <code>float64</code> surcharge math, <code>if trace</code> branches in hot path</div>
-          <div class="adr-row"><span class="adr-lbl">Trade-off:</span> Separate <code>ProcessOrderWithTrace</code> keeps CLI pure &amp; fast; parity enforced by <code>trace_test.go</code> on all 22 worked examples.</div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> Surcharges stay in pure integer math <code>(base * pct) / 100</code>—no sneaky floating-point rounding—and this glossy Web UI runs on a separate traced path so the judge CLI stays feather-light.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> <code>float64</code> money math and sprinkling <code>if trace</code> branches across the 1M-order hot loop.</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> Two code paths to keep in sync—guarded automatically by <code>trace_test.go</code> asserting identical outputs on all 22 worked examples.</div>
         </div>
       </div>
 
       <!-- Section 2: Working with AI + Defects Caught + TDD -->
       <div class="split-2col split-equal" style="margin-top:16px;">
         <div class="panel map-panel">
-          <div class="insp-title" style="margin-bottom:4px;">Working with AI: Human-Led Co-Design &amp; Tiered Agents</div>
-          <div class="insp-sub" style="margin-bottom:14px;">How we steered AI, controlled cost, and verified every output (ADR-10)</div>
+          <div class="insp-title" style="margin-bottom:4px;">Working with AI: Co-Design + Tiered Flash Workers</div>
+          <div class="insp-sub" style="margin-bottom:14px;">Human steers architecture &amp; audits; lightweight Gemini Flash workers do the heavy lifting (ADR-10)</div>
 
           <div class="ai-split-grid">
             <div class="ai-role-card">
               <div class="ai-role-title accent-cyan">Human Architect (Johnny)</div>
               <ul class="arch-list" style="margin-top:6px;">
-                <li>Drove architecture Q&amp;A: Go, pure pipeline, <code>BoardLookup[T]</code>, <code>dayBlock</code> invariants, and doc structure.</li>
-                <li>Enforced strict AC audit, TDD commit rhythm, and cost-efficient <strong>Gemini Flash</strong> subagent delegation.</li>
+                <li>Made the big architectural calls: Go, pure pipeline, <code>BoardLookup[T]</code>, <code>dayBlock</code> invariants, and docs split.</li>
+                <li>Insisted on AC audits, honest Red→Green→Refactor TDD commits, and budget-friendly <strong>Gemini Flash</strong> subagents.</li>
               </ul>
             </div>
             <div class="ai-role-card">
               <div class="ai-role-title accent-violet">AI Coordinator + Flash Workers</div>
               <ul class="arch-list" style="margin-top:6px;">
-                <li>Parallel <strong>Gemini Flash</strong> workers for independent spec auditing (read-only) and AC-01..AC-10 test authoring.</li>
-                <li>Every AI change gated by <code>go test -race ./...</code>, <code>./test-examples.sh</code>, and <code>./test-scale.sh</code>.</li>
+                <li>Spawned parallel <strong>Gemini Flash</strong> workers: one read-only spec auditor and one AC-01..AC-10 test author.</li>
+                <li>Never trusted blindly: every change had to survive <code>make verify</code> (race tests, 22 examples, clock audit).</li>
               </ul>
             </div>
           </div>
@@ -726,23 +890,23 @@
         </div>
 
         <div class="panel map-panel">
-          <div class="insp-title" style="margin-bottom:4px;">Real AI Mistakes Caught &amp; Fixed</div>
-          <div class="insp-sub" style="margin-bottom:14px;">Why automated tests &amp; code audits are mandatory with AI assistants</div>
+          <div class="insp-title" style="margin-bottom:4px;">Two Real AI Bugs We Caught Red-Handed</div>
+          <div class="insp-sub" style="margin-bottom:14px;">Why "trust, but test ruthlessly" beats blind vibe-coding every time</div>
 
           <div class="defect-card">
             <div class="defect-head">
-              <span class="badge badge-rose">Defect #1 · Caught by Unit Tests</span>
-              <strong>Vietnamese Prefix Regression (<code>"Xã An Xuân"</code>)</strong>
+              <span class="badge badge-rose">Bug #1 · Caught by Unit Tests</span>
+              <strong>The Stubborn Prefix (<code>"Xã An Xuân"</code>)</strong>
             </div>
-            <p class="defect-body">A Flash worker initially mismatched multi-byte UTF-8 accented <code>"xã"</code> vs single-letter <code>"x"</code>, leaving <code>"xã an xuân"</code> unstripped. Caught by <code>normalize_test.go</code>; fixed by longest-prefix ordering + explicit boundary check.</p>
+            <p class="defect-body">A Flash worker's prefix stripper tripped over multi-byte accented <code>"xã"</code> vs single-letter <code>"x"</code>, leaving <code>"xã an xuân"</code> untouched. Our unit test caught it immediately; sorting longest prefixes first fixed it for good.</p>
           </div>
 
           <div class="defect-card">
             <div class="defect-head">
-              <span class="badge badge-rose">Defect #2 · Caught by AC Audit</span>
-              <strong><code>firstAvailable</code> Skipping Partial-Capacity Days</strong>
+              <span class="badge badge-rose">Bug #2 · Caught by AC Audit</span>
+              <strong>The Over-Eager <code>firstAvailable</code> Fast-Forward</strong>
             </div>
-            <p class="defect-body">The fast-forward frontier jumped past Day 1 (20 kg remaining) whenever 30 kg orders spilled onto Day 2 and filled Day 2 to 0 kg—causing a later 10 kg order to skip Day 1. Replaced with the exact 64-day <code>dayBlock</code> bitmask index (faster <em>and</em> 100% sound).</p>
+            <p class="defect-body">Our first speed hack jumped past Day 1 (20 kg still open!) the moment 30 kg orders spilled onto Day 2 and filled it to 0 kg—leaving a smaller 10 kg parcel stranded on Day 3. Swapping in the 64-day <code>dayBlock</code> index fixed the bug <em>and</em> shaved 0.40s off 1M orders!</p>
           </div>
 
           <div class="section-row" style="margin-top:14px; margin-bottom:8px;">
@@ -750,7 +914,7 @@
           </div>
           <table class="hop-table">
             <thead>
-              <tr><th>Likely Rule Change</th><th>Single-File Edit Seam</th></tr>
+              <tr><th>Judge Throws Us…</th><th>One-File Edit Seam</th></tr>
             </thead>
             <tbody>
               <tr><td>Holiday / Sunday Blackout</td><td class="mono accent-emerald">Engine.SetDayAllowed(...)</td></tr>

@@ -1441,7 +1441,57 @@ code {
   font-weight: 600;
 }
 
-/* --- Page 5: Design Trade-Offs & Working with AI --- */
+/* --- Page 5: Whiteboard System Design Diagram & ADR Cards --- */
+.whiteboard-panel {
+  padding: 18px 20px;
+}
+
+.whiteboard-canvas-wrap {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  overflow-x: auto;
+}
+
+.whiteboard-svg {
+  width: 100%;
+  min-width: 820px;
+  height: auto;
+  display: block;
+}
+
+.wb-grid-dot {
+  fill: var(--border-strong);
+  opacity: 0.45;
+}
+
+.wb-shared-bar {
+  fill: var(--cyan-bg);
+  stroke: var(--cyan-border);
+  stroke-width: 1.1;
+}
+
+.wb-shared-txt {
+  fill: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.wb-chip {
+  fill: var(--bg-card);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.wb-chip-txt {
+  fill: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
 .adr-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1461,7 +1511,7 @@ code {
   padding: 14px 15px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   transition: border-color 0.15s ease;
 }
 .adr-card:hover {
@@ -1473,6 +1523,15 @@ code {
   gap: 8px;
   flex-wrap: wrap;
   font-size: 13px;
+}
+.adr-desc {
+  font-size: 12.3px;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border-left: 2.5px solid var(--cyan);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 7px 10px;
+  line-height: 1.48;
 }
 .adr-row {
   font-size: 12px;
