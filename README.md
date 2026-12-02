@@ -177,6 +177,15 @@ In the single-node engine, capacity is protected by an in-memory `sync.Mutex`. I
 - [Go](https://go.dev/) 1.22 or later installed.
 - Bash-compatible shell.
 
+### Quick Commands (`Makefile`)
+Run `make help` to see all shortcuts, or use:
+```bash
+make verify          # Full pre-demo gate: race tests + 22 worked examples + clock audit + JS check
+make web             # Start the interactive Presentation Web UI on http://localhost:8080
+make test-ac         # Run AC-01..AC-10, dayBlock dispatch, BoardLookup, and CLI tests
+make scale           # Run 1,000,000-order scale benchmark (AC-09 < 60s)
+```
+
 ### Build the Project
 ```bash
 go build -o engine ./cmd/engine

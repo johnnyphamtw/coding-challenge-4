@@ -88,6 +88,9 @@ When given a live rule change during Demo Day, edit only the single stage respon
 ## 5. Verification Commands
 
 ```bash
+make verify                         # Full gate: race tests + worked examples + zero-clock audit + JS syntax
+make test-ac                        # AC-01..AC-10, dayBlock dispatch, BoardLookup, and CLI tests
+make web                            # Launch Presentation Web UI (http://localhost:8080)
 go test -count=1 ./...              # Full unit + integration + AC + CLI test suite
 go test -race ./...                 # Race detector verification
 ./test-examples.sh                  # All 19 blocks / 22 official worked examples
