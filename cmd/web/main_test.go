@@ -158,6 +158,8 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 	for _, token := range []string{
 		`data-page="design"`,
 		`id="pageDesign"`,
+		`id="systemDesignDiagram"`,
+		`What it is:`,
 		`id="scale20mSection"`,
 		`id="btnPresenterToggle"`,
 		`id="presenterDock"`,
