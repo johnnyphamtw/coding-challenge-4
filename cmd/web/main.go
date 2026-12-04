@@ -114,6 +114,7 @@ func NewServer(dataDir, examplesPath string) (*Server, error) {
 	s := &Server{
 		eng:          engine.New(ds),
 		ds:           ds,
+		addrParser:   NewAddressParserFromEnv(ds),
 		examplesPath: examplesPath,
 	}
 	if err := s.loadPresets(); err != nil {
@@ -346,6 +347,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/state", s.handleState)
 	mux.HandleFunc("/api/reset", s.handleReset)
 	mux.HandleFunc("/api/benchmark", s.handleBenchmark)
+	mux.HandleFunc("/api/parse-address", s.handleParseAddress)
 
 	// Static SPA assets embedded in binary
 	subFS, err := fs.Sub(staticFiles, "static")
@@ -645,7 +647,39 @@ func (s *Server) handleMetadata(w http.ResponseWriter, r *http.Request) {
 		"all_hubs":        allHubs,
 		"provinces":       provinces,
 		"mapping_rows":    s.ds.MappingRows,
+		"llm":             s.addrParser.Status(),
 	})
+}
+
+func (s *Server) handleParseAddress(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.addrParser == nil || !s.addrParser.Status().Configured {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
+			"error":      ErrLLMNotConfigured.Error(),
+			"configured": false,
+		})
+		return
+	}
+	var req ParseAddressRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.addrParser.Parse(r.Context(), req)
+	if err != nil {
+		status := http.StatusBadGateway
+		if err == ErrLLMNotConfigured {
+			status = http.StatusServiceUnavailable
+		} else if req.FromText == "" || req.ToText == "" {
+			status = http.StatusBadRequest
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 type BenchmarkRequest struct {
@@ -782,7 +816,8 @@ func main() {
 	fmt.Printf("\n  Mini Delivery/works — Interactive Architecture & Live Walkthrough UI\n")
 	fmt.Printf("  Listening on:  http://localhost:%s\n", *port)
 	fmt.Printf("  Data dir:      %s\n", *dataDir)
-	fmt.Printf("  Presets file:  %s (%d scenarios loaded)\n\n", *examplesPath, len(srv.presets))
+	fmt.Printf("  Presets file:  %s (%d scenarios loaded)\n", *examplesPath, len(srv.presets))
+	fmt.Printf("  LLM parser:    %s\n\n", srv.addrParser.Status().Label)
 
 	if err := http.ListenAndServe(addr, srv.routes()); err != nil {
 		log.Fatalf("Server failed: %v", err)

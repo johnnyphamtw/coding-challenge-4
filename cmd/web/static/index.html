@@ -97,10 +97,17 @@
           <select id="presetSelect" class="select-input scenario-select" aria-label="Select worked example"></select>
           <div id="spotlightChips" class="spotlight-chips"></div>
         </div>
-        <button id="btnOpenDrawer" class="btn btn-primary btn-sm" type="button">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Custom Order
-        </button>
+        <div class="scenario-toolbar-right">
+          <button id="btnOpenMessyDrawer" class="btn btn-secondary btn-sm btn-llm btn-llm-disabled" type="button" disabled title="LLM disabled — set GEMINI_API_KEY or VERTEX_API_KEY to enable">
+            <span id="llmStatusDot" class="llm-dot"></span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+            Messy Address (LLM)
+          </button>
+          <button id="btnOpenDrawer" class="btn btn-primary btn-sm" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Custom Order
+          </button>
+        </div>
       </div>
 
       <!-- Compact Context Strip + Multi-Order Sequence Stepper -->
@@ -1026,6 +1033,64 @@
       </div>
     </div>
   </aside>
+
+  <!-- Slide-Over Messy Address (Gemini LLM) Drawer -->
+  <div id="messyDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Messy Address LLM Parser">
+    <div class="drawer-panel drawer-panel-wide">
+      <div class="drawer-header">
+        <div>
+          <div class="insp-title" style="display:flex; align-items:center; gap:8px;">
+            <span>Messy Address Parser</span>
+            <span id="messyProviderBadge" class="badge badge-violet">Gemini</span>
+          </div>
+          <div class="insp-sub">Creative Bonus: LLM edge adapter converts chaotic Vietnamese text into structured JSON for our offline deterministic core.</div>
+        </div>
+        <button type="button" id="btnCloseMessyDrawer" class="btn-icon" aria-label="Close drawer">✕</button>
+      </div>
+
+      <form id="messyForm" class="drawer-body order-form">
+        <div class="field">
+          <label>Quick Messy Vietnamese Examples</label>
+          <div class="messy-preset-grid">
+            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="0">Slang + No Accents (06-30)</button>
+            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="1">Post-Merger Mix (07-07)</button>
+            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="2">Indirect 110km (09-08)</button>
+            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="3">Ambiguous "DN" (09-08)</button>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="inpMessyDate">Order Date (<code>created_at</code>)</label>
+            <input id="inpMessyDate" type="date" class="text-input mono" value="2025-07-07" required />
+          </div>
+          <div class="field">
+            <label for="inpMessyWeight">Weight (g)</label>
+            <input id="inpMessyWeight" type="number" class="text-input mono" value="1500" step="100" min="1" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="inpMessyFrom"><span class="dot dot-origin"></span> Messy Origin (From)</label>
+          <textarea id="inpMessyFrom" rows="2" class="text-input messy-textarea" placeholder="e.g. 230 Dai lo Binh Duong, P. Phu Cuong, TDM, BD (goi truoc khi giao)" required>230 Dai lo Binh Duong, P. Phu Cuong, TDM, BD (goi truoc khi giao)</textarea>
+        </div>
+
+        <div class="field">
+          <label for="inpMessyTo"><span class="dot dot-dest"></span> Messy Destination (To)</label>
+          <textarea id="inpMessyTo" rows="2" class="text-input messy-textarea" placeholder="e.g. 45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG" required>45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG</textarea>
+        </div>
+
+        <div class="form-actions">
+          <div class="form-actions-sub">
+            <button type="submit" id="btnMessyParseOnly" class="btn btn-secondary">Parse with Gemini</button>
+            <button type="button" id="btnMessyParseAndQuote" class="btn btn-primary">Parse &amp; Quote →</button>
+          </div>
+        </div>
+
+        <div id="messyParseResult" class="messy-result hidden"></div>
+      </form>
+    </div>
+  </div>
 
   <!-- Slide-Over Custom Order Drawer -->
   <div id="orderDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Custom Order Builder">

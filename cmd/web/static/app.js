@@ -50,6 +50,33 @@
     },
   ];
 
+  const MESSY_EXAMPLES = [
+    {
+      date: '2025-06-30',
+      weight: 1500,
+      from: '230 Dai lo Binh Duong, P. Phu Cuong, TDM, BD (goi truoc khi giao)',
+      to: '45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG',
+    },
+    {
+      date: '2025-07-07',
+      weight: 1500,
+      from: 'so 12, Phu Cuong, Thu Dau Mot, Binh Duong',
+      to: 'cho Ben Nghe, Q.1, TPHCM',
+    },
+    {
+      date: '2025-09-08',
+      weight: 1000,
+      from: 'P. Tan Phu, TP Dong Xoai, BP',
+      to: 'Tran Bien, Bien Hoa, Dong Nai',
+    },
+    {
+      date: '2025-09-08',
+      weight: 1500,
+      from: 'pho co Minh An, Hoi An, QNam',
+      to: 'Hai Chau 1, quan Hai Chau, DN',
+    },
+  ];
+
   const state = {
     activePage: 'pipeline',
     presets: [],
@@ -65,6 +92,8 @@
     debounceTimer: null,
     presenterOpen: false,
     presenterIdx: 0,
+    lastMessyParse: null,
+    messyOrderSeq: 1,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -251,12 +280,37 @@
     }
   }
 
-  // --- Custom Order Slide-Over Drawer ---
+  // --- Custom Order & Messy Address Slide-Over Drawers ---
   function openOrderDrawer() {
     $('orderDrawerBackdrop').classList.remove('hidden');
   }
   function closeOrderDrawer() {
     $('orderDrawerBackdrop').classList.add('hidden');
+  }
+  function openMessyDrawer() {
+    if (!state.metadata?.llm?.configured) return;
+    $('messyDrawerBackdrop').classList.remove('hidden');
+  }
+  function closeMessyDrawer() {
+    $('messyDrawerBackdrop').classList.add('hidden');
+  }
+
+  function updateLLMButtonState() {
+    const llm = state.metadata?.llm;
+    const btn = $('btnOpenMessyDrawer');
+    const badge = $('messyProviderBadge');
+    if (!btn) return;
+
+    const configured = Boolean(llm && llm.configured);
+    btn.disabled = !configured;
+    btn.classList.toggle('btn-llm-disabled', !configured);
+    btn.classList.toggle('btn-llm-active', configured);
+    btn.title = configured
+      ? `Parse messy Vietnamese addresses with ${llm.label}`
+      : 'LLM disabled — set GEMINI_API_KEY or VERTEX_API_KEY to enable';
+    if (badge && llm?.label) {
+      badge.textContent = llm.label;
+    }
   }
 
   // --- Initialization ---
@@ -386,6 +440,8 @@
       opt.textContent = `Block Hub: ${hub} (0 kg)`;
       selHub.appendChild(opt);
     });
+
+    updateLLMButtonState();
   }
 
   // --- Event Binding ---
@@ -399,6 +455,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeOrderDrawer();
+        closeMessyDrawer();
         return;
       }
       const tag = (e.target && e.target.tagName) || '';
@@ -453,6 +510,30 @@
     $('btnCloseDrawer').addEventListener('click', closeOrderDrawer);
     $('orderDrawerBackdrop').addEventListener('click', (e) => {
       if (e.target === $('orderDrawerBackdrop')) closeOrderDrawer();
+    });
+
+    // Messy Address (LLM) Drawer
+    $('btnOpenMessyDrawer')?.addEventListener('click', openMessyDrawer);
+    $('btnCloseMessyDrawer')?.addEventListener('click', closeMessyDrawer);
+    $('messyDrawerBackdrop')?.addEventListener('click', (e) => {
+      if (e.target === $('messyDrawerBackdrop')) closeMessyDrawer();
+    });
+    document.querySelectorAll('.messy-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ex = MESSY_EXAMPLES[Number(btn.dataset.messyIdx)];
+        if (!ex) return;
+        $('inpMessyDate').value = ex.date;
+        $('inpMessyWeight').value = ex.weight;
+        $('inpMessyFrom').value = ex.from;
+        $('inpMessyTo').value = ex.to;
+      });
+    });
+    $('messyForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await runMessyAddressParse({ autoQuote: false });
+    });
+    $('btnMessyParseAndQuote')?.addEventListener('click', async () => {
+      await runMessyAddressParse({ autoQuote: true });
     });
 
     // Custom Order Form
@@ -1996,6 +2077,105 @@
       btn.disabled = false;
       btn.innerHTML = origHtml;
     }
+  }
+
+  // --- Messy Address (Gemini LLM) Parser ---
+  async function runMessyAddressParse({ autoQuote = false } = {}) {
+    const out = $('messyParseResult');
+    const btnParse = $('btnMessyParseOnly');
+    const btnQuote = $('btnMessyParseAndQuote');
+    const fromText = $('inpMessyFrom').value.trim();
+    const toText = $('inpMessyTo').value.trim();
+    const createdAt = $('inpMessyDate').value;
+    const weightG = Number($('inpMessyWeight').value) || 1500;
+
+    if (!fromText || !toText) return;
+
+    btnParse.disabled = true;
+    btnQuote.disabled = true;
+    const origParseText = btnParse.textContent;
+    btnParse.textContent = 'Parsing…';
+    out.classList.remove('hidden');
+    out.innerHTML = `<div class="muted" style="text-align:center; padding:12px;">Calling Gemini to structure Vietnamese addresses…</div>`;
+
+    try {
+      const res = await apiFetch('/api/parse-address', {
+        method: 'POST',
+        body: JSON.stringify({
+          from_text: fromText,
+          to_text: toText,
+          created_at: createdAt,
+        }),
+      });
+      state.lastMessyParse = { res, createdAt, weightG };
+
+      const confCls = res.confidence === 'high' ? 'badge-emerald' : res.confidence === 'medium' ? 'badge-amber' : 'badge-rose';
+      const provLabel = res.provider === 'vertex_ai' ? 'Vertex AI' : 'Google AI';
+      const cleanJson = JSON.stringify({ from: res.from, to: res.to }, null, 2);
+
+      out.innerHTML = `
+        <div class="messy-res-head">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="badge badge-violet">${esc(provLabel)} · ${esc(res.model)}</span>
+            <span class="badge ${confCls}">Confidence: ${esc(res.confidence)}</span>
+          </div>
+          <span class="mono muted" style="font-size:11px;">${res.latency_ms.toFixed(0)} ms</span>
+        </div>
+
+        <pre class="json-code messy-json">${esc(cleanJson)}</pre>
+
+        ${(res.changes && res.changes.length) ? `
+          <div class="messy-sec-title">What Gemini Cleaned</div>
+          <ul class="arch-list messy-list">
+            ${res.changes.map((c) => `<li>${esc(c)}</li>`).join('')}
+          </ul>
+        ` : ''}
+
+        ${(res.warnings && res.warnings.length) ? `
+          <div class="messy-warnings">
+            <strong>Ambiguity / Review Warnings:</strong>
+            <ul>${res.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+
+        <button type="button" id="btnSendParsedToEngine" class="btn btn-primary btn-full" style="margin-top:10px;">
+          Send Structured JSON to Deterministic Engine →
+        </button>
+      `;
+
+      $('btnSendParsedToEngine')?.addEventListener('click', () => sendParsedToEngine());
+
+      if (autoQuote) {
+        await sendParsedToEngine();
+      }
+    } catch (err) {
+      out.innerHTML = `<div class="messy-error"><strong>Parse failed:</strong> ${esc(err.message)}</div>`;
+    } finally {
+      btnParse.disabled = false;
+      btnQuote.disabled = false;
+      btnParse.textContent = origParseText;
+    }
+  }
+
+  async function sendParsedToEngine() {
+    if (!state.lastMessyParse) return;
+    const { res, createdAt, weightG } = state.lastMessyParse;
+    const orderId = `llm-${String(state.messyOrderSeq++).padStart(4, '0')}`;
+    const order = {
+      order_id: orderId,
+      created_at: createdAt,
+      weight_g: weightG,
+      from: res.from,
+      to: res.to,
+    };
+
+    populateOrderForm(order);
+    await executeCustomOrder({ resetBefore: false });
+    $('presetCatBadge').className = 'badge badge-violet';
+    $('presetCatBadge').textContent = 'Gemini LLM';
+    $('presetDesc').textContent = `Parsed messy text via ${res.provider === 'vertex_ai' ? 'Vertex AI' : 'Google AI'} (${res.model}) → ${res.from.province} → ${res.to.province}`;
+    closeMessyDrawer();
+    switchPage('pipeline');
   }
 
   document.addEventListener('DOMContentLoaded', init);

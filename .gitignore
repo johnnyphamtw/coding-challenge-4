@@ -7,6 +7,10 @@
 *.prof
 load/*.jsonl
 
+# Local secrets
+.env
+.env.local
+
 # OS / Editor files
 .DS_Store
 .idea/

@@ -1803,3 +1803,128 @@ body.presenter-active .page-container {
   align-items: center;
   gap: 6px;
 }
+
+/* --- Messy Address (Gemini LLM) Button & Slide-Over Drawer --- */
+.scenario-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.llm-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  display: inline-block;
+}
+
+.btn-llm-disabled,
+.btn-llm:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(85%);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.btn-llm-disabled:hover,
+.btn-llm:disabled:hover {
+  background: var(--bg-card);
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.btn-llm-active {
+  background: var(--violet-bg);
+  color: var(--violet-text);
+  border-color: var(--violet-border);
+}
+.btn-llm-active:hover {
+  filter: brightness(1.1);
+}
+.btn-llm-active .llm-dot {
+  background: var(--emerald);
+  box-shadow: 0 0 6px var(--emerald);
+}
+
+.drawer-panel-wide {
+  max-width: 470px;
+}
+
+.messy-preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.messy-textarea {
+  resize: vertical;
+  min-height: 54px;
+  font-family: var(--font-sans);
+  line-height: 1.45;
+}
+
+.messy-result {
+  background: var(--bg-card);
+  border: 1px solid var(--violet-border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.messy-res-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.messy-json {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  max-height: 190px;
+  overflow: auto;
+}
+
+.messy-sec-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.messy-list {
+  margin: 0;
+  font-size: 12px;
+}
+
+.messy-warnings {
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: var(--amber-text-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 11.8px;
+}
+.messy-warnings ul {
+  margin: 4px 0 0 16px;
+}
+
+.messy-error {
+  background: var(--rose-bg);
+  border: 1px solid var(--rose-border);
+  color: var(--rose);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  font-size: 12px;
+}
