@@ -28,6 +28,7 @@ type Server struct {
 	mu           sync.Mutex
 	eng          *engine.Engine
 	ds           *data.DataStore
+	addrParser   *AddressParser
 	examplesPath string
 	presets      []PresetScenario
 }

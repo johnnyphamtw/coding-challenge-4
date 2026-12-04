@@ -160,6 +160,8 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 		`id="pageDesign"`,
 		`id="systemDesignDiagram"`,
 		`What it is:`,
+		`id="btnOpenMessyDrawer"`,
+		`id="messyDrawerBackdrop"`,
 		`id="scale20mSection"`,
 		`id="btnPresenterToggle"`,
 		`id="presenterDock"`,
@@ -210,5 +212,73 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 		if p.Name == "Hồ Chí Minh" && p.Region != "Đông Nam Bộ" {
 			t.Errorf("metadata province HCM region = %q, want canonical %q", p.Region, "Đông Nam Bộ")
 		}
+	}
+}
+
+func TestParseAddressEndpoint_DisabledAndEnabled(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("GOOGLE_API_KEY", "")
+	t.Setenv("VERTEX_API_KEY", "")
+	t.Setenv("VERTEX_PROJECT", "")
+	t.Setenv("VERTEX_ACCESS_TOKEN", "")
+
+	srv := newTestServer(t)
+	handler := srv.routes()
+
+	// 1. Metadata exposes llm.configured=false
+	req := httptest.NewRequest(http.MethodGet, "/api/metadata", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var meta struct {
+		LLM LLMStatus `json:"llm"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil {
+		t.Fatalf("unmarshal metadata: %v", err)
+	}
+	if meta.LLM.Configured {
+		t.Fatalf("expected llm.configured=false, got %+v", meta.LLM)
+	}
+
+	// 2. POST /api/parse-address returns 503 when unconfigured
+	body := `{"from_text":"Phu Cuong, TDM, BD","to_text":"Ben Nghe, Q1, SG","created_at":"2025-07-07"}`
+	req = httptest.NewRequest(http.MethodPost, "/api/parse-address", bytes.NewBufferString(body))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when unconfigured, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 3. With a configured mock Gemini backend, POST /api/parse-address returns 200 with structured addresses
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(mockGeminiResponseJSON(`{
+			"from": {"province": "Bình Dương", "district": "Thủ Dầu Một", "ward": "Phú Cường"},
+			"to":   {"province": "Hồ Chí Minh", "district": "Quận 1", "ward": "Bến Nghé"},
+			"changes": ["Expanded TDM & SG"],
+			"warnings": [],
+			"confidence": "high"
+		}`))
+	}))
+	defer ts.Close()
+
+	srv.addrParser = NewAddressParser(srv.ds, LLMConfig{
+		Provider: "google_ai",
+		Model:    "gemini-2.5-flash",
+		APIKey:   "mock-key",
+		BaseURL:  ts.URL,
+	})
+
+	req = httptest.NewRequest(http.MethodPost, "/api/parse-address", bytes.NewBufferString(body))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with mock Gemini, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var parsed ParseAddressResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("unmarshal parse response: %v", err)
+	}
+	if parsed.From.Province != "Bình Dương" || parsed.To.Province != "Hồ Chí Minh" || parsed.Provider != "google_ai" {
+		t.Fatalf("unexpected parse response: %+v", parsed)
 	}
 }
