@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -220,7 +221,10 @@ func TestParseAddressEndpoint_DisabledAndEnabled(t *testing.T) {
 	t.Setenv("GOOGLE_API_KEY", "")
 	t.Setenv("VERTEX_API_KEY", "")
 	t.Setenv("VERTEX_PROJECT", "")
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "")
 	t.Setenv("VERTEX_ACCESS_TOKEN", "")
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(t.TempDir(), "missing-adc.json"))
+	t.Setenv("HOME", t.TempDir())
 
 	srv := newTestServer(t)
 	handler := srv.routes()

@@ -29,6 +29,8 @@ type LLMConfig struct {
 	VertexProject  string
 	VertexLocation string
 	AccessToken    string
+	ADCPath        string // path to application_default_credentials.json
+	TokenURL       string // optional OAuth2 token endpoint override for tests
 	BaseURL        string // optional override for unit tests
 }
 
