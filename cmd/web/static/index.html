@@ -123,18 +123,55 @@
       </div>
       <div id="sequenceStepper" class="sequence-stepper hidden"></div>
 
-      <!-- Focused 2-Column Split: 6-Stage Pipeline + Stage Inspector -->
-      <div class="split-2col split-pipeline">
+      <!-- Clean 2-Column Overview: Order (As-Is) ↔ Engine Quote -->
+      <div class="split-2col split-equal order-quote-grid">
         <div class="col-stack">
-          <div id="outcomeCard" class="outcome-card">
+          <div id="orderSummaryCard" class="panel order-summary-card">
+            <div class="outcome-empty">Loading order…</div>
+          </div>
+          <details class="json-drawer">
+            <summary>
+              <span>Raw Input Order JSON</span>
+              <button type="button" id="btnCopyInputJson" class="btn btn-ghost btn-xs">Copy JSON</button>
+            </summary>
+            <pre id="rawInputJson" class="json-code">{}</pre>
+          </details>
+        </div>
+
+        <div class="col-stack">
+          <div id="outcomeCard" class="outcome-card quote-summary-card">
             <div class="outcome-empty">Loading worked examples…</div>
           </div>
+          <details class="json-drawer">
+            <summary>
+              <span>Raw Engine JSON Output</span>
+              <button type="button" id="btnCopyJson" class="btn btn-ghost btn-xs">Copy JSON</button>
+            </summary>
+            <pre id="rawJsonOutput" class="json-code">{}</pre>
+          </details>
+        </div>
+      </div>
 
+      <!-- Pipeline Trace Show / Hide Toggle Bar -->
+      <div class="pipeline-toggle-bar">
+        <div class="pipeline-toggle-left">
+          <span class="section-eyebrow">6-STAGE PIPELINE &amp; STAGE INSPECTOR</span>
+          <span id="pipelineToggleHint" class="muted" style="font-size:12px;">Hidden for a clean Order → Quote view</span>
+        </div>
+        <label class="switch-toggle" for="chkShowPipeline">
+          <input type="checkbox" id="chkShowPipeline" />
+          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          <span id="lblShowPipeline" class="switch-text">Show Pipeline</span>
+        </label>
+      </div>
+
+      <!-- Collapsible 2-Column Split: 6-Stage Pipeline + Stage Inspector -->
+      <div id="pipelineTraceSection" class="split-2col split-pipeline hidden">
+        <div class="col-stack">
           <div class="section-row">
             <span class="section-eyebrow">6-STAGE EXECUTION PIPELINE</span>
             <span class="muted" style="font-size:11.5px;">Click any stage to inspect</span>
           </div>
-
           <div id="pipelineGraph" class="pipeline-graph"></div>
         </div>
 
@@ -144,14 +181,6 @@
               <div class="empty-hint">Select a stage on the left to inspect its formulas and telemetry.</div>
             </div>
           </div>
-
-          <details class="json-drawer">
-            <summary>
-              <span>Raw Engine JSON Output</span>
-              <button type="button" id="btnCopyJson" class="btn btn-ghost btn-xs">Copy JSON</button>
-            </summary>
-            <pre id="rawJsonOutput" class="json-code">{}</pre>
-          </details>
         </div>
       </div>
     </section>

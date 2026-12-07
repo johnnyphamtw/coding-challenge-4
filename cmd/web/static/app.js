@@ -102,6 +102,7 @@
     currentResult: null,   // Active committed/baseline result on Pipeline & Road/Hubs
     whatIfResult: null,    // Dry-run sandbox result on What-If Lab
     selectedStage: 1,
+    showPipeline: false,
     debounceTimer: null,
     presenterOpen: false,
     presenterIdx: 0,
@@ -653,7 +654,7 @@
       switchPage('pipeline');
     });
 
-    // Copy JSON
+    // Copy JSON (output & input)
     $('btnCopyJson').addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -662,6 +663,20 @@
       btn.textContent = 'Copied!';
       setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1200);
     });
+    $('btnCopyInputJson')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      navigator.clipboard?.writeText($('rawInputJson').textContent);
+      const btn = $('btnCopyInputJson');
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = 'Copy JSON'; }, 1200);
+    });
+
+    // Pipeline Show / Hide Toggle (default hidden for clean Order -> Quote view)
+    $('chkShowPipeline')?.addEventListener('change', (e) => {
+      setPipelineVisibility(Boolean(e.target.checked));
+    });
+    setPipelineVisibility(state.showPipeline);
 
     // Page 2: What-If Lab Controls
     document.querySelectorAll('[data-ov-date]').forEach((btn) => {
@@ -1036,21 +1051,89 @@
     $('hubDaysCount').textContent = fmtNum((state.engineState.hub_snapshots || []).length);
   }
 
+  function setPipelineVisibility(show) {
+    state.showPipeline = Boolean(show);
+    const chk = $('chkShowPipeline');
+    const sec = $('pipelineTraceSection');
+    const lbl = $('lblShowPipeline');
+    const hint = $('pipelineToggleHint');
+    if (chk) chk.checked = state.showPipeline;
+    if (sec) sec.classList.toggle('hidden', !state.showPipeline);
+    if (lbl) lbl.textContent = state.showPipeline ? 'Hide Pipeline' : 'Show Pipeline';
+    if (hint) {
+      hint.textContent = state.showPipeline
+        ? 'Showing all 6 stages & detailed inspector'
+        : 'Hidden for a clean Order → Quote view';
+    }
+  }
+
   function renderAllViews() {
     if (!state.currentResult) return;
     const { trace } = state.currentResult;
     $('latencyBadge').textContent = `${trace.duration_us < 1 ? trace.duration_us.toFixed(2) : trace.duration_us.toFixed(1)} µs`;
 
+    renderOrderSummaryCard();
     renderOutcomeCard();
     renderPipelineGraph();
     renderStageInspector();
     renderWhatIfView();
     renderRoadMap();
     renderHubMonitor();
+    if ($('rawInputJson')) {
+      $('rawInputJson').textContent = JSON.stringify(state.currentResult.order, null, 2);
+    }
     $('rawJsonOutput').textContent = JSON.stringify(state.currentResult.quote, null, 2);
   }
 
-  // --- Page 1: Outcome Card & Streamlined 6-Stage Pipeline ---
+  // --- Page 1: Clean Order (As-Is) Card & Quote Output Card ---
+  function renderOrderSummaryCard() {
+    const el = $('orderSummaryCard');
+    if (!el || !state.currentResult) return;
+    const o = state.currentResult.order;
+
+    const fmtSubAddr = (a) => {
+      if (!a) return '—';
+      const parts = [];
+      if (a.ward) parts.push(a.ward);
+      if (a.district) parts.push(a.district);
+      else parts.push('(no district · 2-tier)');
+      return parts.join(', ');
+    };
+
+    const hasDims = o.length_cm != null || o.width_cm != null || o.height_cm != null;
+    const dimsStr = hasDims
+      ? `${o.length_cm ?? '—'} × ${o.width_cm ?? '—'} × ${o.height_cm ?? '—'} cm`
+      : 'None (actual weight only)';
+
+    el.innerHTML = `
+      <div class="card-eyebrow-row">
+        <span class="section-eyebrow">ORDER INPUT (AS-IS)</span>
+        <div class="outcome-status-wrap">
+          <span class="badge">${esc(o.order_id)}</span>
+          <span class="badge badge-cyan">${esc(o.created_at)}</span>
+        </div>
+      </div>
+
+      <div class="order-route-cards">
+        <div class="order-addr-box">
+          <div class="order-addr-label"><span class="dot dot-origin"></span> Origin (From)</div>
+          <div class="order-addr-prov">${esc(o.from?.province || '—')}</div>
+          <div class="order-addr-sub">${esc(fmtSubAddr(o.from))}</div>
+        </div>
+        <div class="order-addr-box">
+          <div class="order-addr-label"><span class="dot dot-dest"></span> Destination (To)</div>
+          <div class="order-addr-prov">${esc(o.to?.province || '—')}</div>
+          <div class="order-addr-sub">${esc(fmtSubAddr(o.to))}</div>
+        </div>
+      </div>
+
+      <div class="order-parcel-strip">
+        <span>Weight <strong>${o.weight_g != null ? `${fmtNum(o.weight_g)} g` : '—'}</strong></span>
+        <span>Dimensions <strong>${esc(dimsStr)}</strong></span>
+      </div>
+    `;
+  }
+
   function renderOutcomeCard() {
     const { quote: q, trace: tr } = state.currentResult;
     const card = $('outcomeCard');
@@ -1068,7 +1151,7 @@
       statusText = `REJECTED · ${q.reason || 'ERROR'}`;
     }
 
-    card.className = `outcome-card ${statusClass}`;
+    card.className = `outcome-card quote-summary-card ${statusClass}`;
     const rightHero = q.status === 'quoted'
       ? `<div class="outcome-price">${fmtNum(q.total)} <small>VND</small></div>`
       : `<div class="outcome-price accent-rose">${esc(q.reason)}</div>`;
@@ -1077,20 +1160,37 @@
     const distStr = q.distance_km != null ? `${fmtNum(q.distance_km)} km` : '—';
     const datesStr = q.pickup_date ? `${q.pickup_date} → ${q.promised_date}` : '—';
 
+    const bodyHtml = q.status === 'rejected'
+      ? `
+        <div class="order-parcel-strip">
+          <span>Rejected at <strong>Stage ${tr.failed_stage || '—'}</strong></span>
+          <span>Reason <strong class="accent-rose">${esc(q.reason)}</strong></span>
+        </div>
+      `
+      : `
+        <div class="quote-metrics-grid">
+          <div class="kv-item"><div class="kv-k">Lane</div><div class="kv-v accent-cyan">${esc(q.lane || '—')}</div></div>
+          <div class="kv-item"><div class="kv-k">Vehicle</div><div class="kv-v">${esc(vehicleStr)}</div></div>
+          <div class="kv-item"><div class="kv-k">Chargeable Weight</div><div class="kv-v">${q.chargeable_g != null ? `${fmtNum(q.chargeable_g)} g` : '—'}</div></div>
+          <div class="kv-item"><div class="kv-k">Base + Surcharge</div><div class="kv-v">${fmtNum(q.base)} + ${fmtNum(q.surcharge)}</div></div>
+          <div class="kv-item"><div class="kv-k">Road Distance</div><div class="kv-v">${esc(distStr)}</div></div>
+          <div class="kv-item"><div class="kv-k">Pickup → Promised</div><div class="kv-v">${esc(datesStr)}</div></div>
+        </div>
+      `;
+
     card.innerHTML = `
+      <div class="card-eyebrow-row">
+        <span class="section-eyebrow">ENGINE QUOTE</span>
+        <span class="status-pill ${pillClass}">${esc(statusText)}</span>
+      </div>
       <div class="outcome-top">
         <div class="outcome-status-wrap">
-          <span class="status-pill ${pillClass}">${esc(statusText)}</span>
           <span class="mono" style="font-weight:700;">${esc(q.order_id)}</span>
+          ${q.duplicate ? '<span class="badge badge-violet">CACHED · NO CAPACITY DEDUCTED</span>' : ''}
         </div>
         ${rightHero}
       </div>
-      <div class="outcome-facts">
-        <span>Lane <strong>${esc(q.lane || '—')}</strong></span>
-        <span>Vehicle <strong>${esc(vehicleStr)}</strong></span>
-        <span>Road <strong>${esc(distStr)}</strong></span>
-        <span>Dates <strong>${esc(datesStr)}</strong></span>
-      </div>
+      ${bodyHtml}
     `;
   }
 
