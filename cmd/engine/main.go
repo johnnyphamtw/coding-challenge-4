@@ -17,15 +17,13 @@ func main() {
 		dataDir = os.Args[1]
 	}
 
-	// Sync today's live fuel prices into fuel-prices.json if stale.
+	// Sync today's live fuel prices into fuel-prices.json if latest date != today.
 	// Any network/extraction/write failure is non-fatal and falls back to existing JSON data.
-	if os.Getenv("FUEL_SYNC_DISABLE") != "1" {
-		if res, err := fuelsync.SyncIfStale(dataDir); err != nil {
-			fmt.Fprintf(os.Stderr, "[FuelSync] Fallback to existing fuel-prices.json: %v\n", err)
-		} else if res.Updated {
-			fmt.Fprintf(os.Stderr, "[FuelSync] Updated fuel-prices.json for %s (petrol=%d, diesel=%d)\n",
-				res.Entry.EffectiveFrom, res.Entry.Petrol, res.Entry.Diesel)
-		}
+	if res, err := fuelsync.SyncIfStale(dataDir); err != nil {
+		fmt.Fprintf(os.Stderr, "[FuelSync] Fallback to existing fuel-prices.json: %v\n", err)
+	} else if res.Updated {
+		fmt.Fprintf(os.Stderr, "[FuelSync] Updated fuel-prices.json for %s (petrol=%d, diesel=%d)\n",
+			res.Entry.EffectiveFrom, res.Entry.Petrol, res.Entry.Diesel)
 	}
 
 	ds, err := data.LoadAll(dataDir)
