@@ -10,17 +10,23 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"mini-delivery/internal/data"
 	"mini-delivery/internal/models"
 )
 
-const defaultGeminiModel = "gemini-2.5-flash"
+const (
+	defaultGeminiModel    = "gemini-2.5-flash"
+	defaultVertexLocation = "us-central1"
+	defaultOAuthTokenURL  = "https://oauth2.googleapis.com/token"
+)
 
-var ErrLLMNotConfigured = errors.New("LLM address parser disabled: set GEMINI_API_KEY or VERTEX_API_KEY to enable")
+var ErrLLMNotConfigured = errors.New("LLM address parser disabled: configure Vertex AI ADC or set GEMINI_API_KEY to enable")
 
 type LLMConfig struct {
 	Provider       string // "google_ai" | "vertex_ai" | ""
@@ -58,16 +64,31 @@ type ParseAddressResponse struct {
 	LatencyMS  float64           `json:"latency_ms"`
 }
 
+type adcUserCreds struct {
+	Type           string `json:"type"`
+	ClientID       string `json:"client_id"`
+	ClientSecret   string `json:"client_secret"`
+	RefreshToken   string `json:"refresh_token"`
+	QuotaProjectID string `json:"quota_project_id"`
+}
+
 type AddressParser struct {
 	ds     *data.DataStore
 	cfg    LLMConfig
 	client *http.Client
+
+	adc         *adcUserCreds
+	tokenMu     sync.Mutex
+	cachedToken string
+	tokenExpiry time.Time
 }
 
-// NewAddressParserFromEnv builds an AddressParser from environment variables:
+// NewAddressParserFromEnv builds an AddressParser from environment variables & ADC:
 //   - Google AI Studio: GEMINI_API_KEY (or GOOGLE_API_KEY)
 //   - Vertex AI Express: VERTEX_API_KEY
-//   - Vertex AI Standard: VERTEX_PROJECT + VERTEX_ACCESS_TOKEN (+ optional VERTEX_LOCATION, default us-central1)
+//   - Vertex AI Standard (Bearer): VERTEX_PROJECT + VERTEX_ACCESS_TOKEN (+ optional VERTEX_LOCATION)
+//   - Vertex AI Standard (ADC): $GOOGLE_APPLICATION_CREDENTIALS or ~/.config/gcloud/application_default_credentials.json
+//     (project resolved from VERTEX_PROJECT -> GOOGLE_CLOUD_PROJECT -> ADC quota_project_id)
 //   - Optional model override: GEMINI_MODEL (default gemini-2.5-flash)
 func NewAddressParserFromEnv(ds *data.DataStore) *AddressParser {
 	model := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
@@ -91,13 +112,10 @@ func NewAddressParserFromEnv(ds *data.DataStore) *AddressParser {
 		})
 	}
 
-	vProj := strings.TrimSpace(os.Getenv("VERTEX_PROJECT"))
+	vProj := firstNonEmpty(os.Getenv("VERTEX_PROJECT"), os.Getenv("GOOGLE_CLOUD_PROJECT"))
+	vLoc := firstNonEmpty(os.Getenv("VERTEX_LOCATION"), os.Getenv("GOOGLE_CLOUD_LOCATION"), defaultVertexLocation)
 	vTok := strings.TrimSpace(os.Getenv("VERTEX_ACCESS_TOKEN"))
 	if vProj != "" && vTok != "" {
-		vLoc := strings.TrimSpace(os.Getenv("VERTEX_LOCATION"))
-		if vLoc == "" {
-			vLoc = "us-central1"
-		}
 		return NewAddressParser(ds, LLMConfig{
 			Provider:       "vertex_ai",
 			Model:          model,
@@ -107,6 +125,28 @@ func NewAddressParserFromEnv(ds *data.DataStore) *AddressParser {
 		})
 	}
 
+	// Auto-discover Application Default Credentials (authorized_user)
+	adcPath := strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+	if adcPath == "" {
+		if home := strings.TrimSpace(os.Getenv("HOME")); home != "" {
+			adcPath = filepath.Join(home, ".config", "gcloud", "application_default_credentials.json")
+		}
+	}
+	if adcPath != "" {
+		if creds, err := loadADCUserCreds(adcPath); err == nil {
+			proj := firstNonEmpty(vProj, creds.QuotaProjectID)
+			if proj != "" {
+				return NewAddressParser(ds, LLMConfig{
+					Provider:       "vertex_ai",
+					Model:          model,
+					VertexProject:  proj,
+					VertexLocation: vLoc,
+					ADCPath:        adcPath,
+				})
+			}
+		}
+	}
+
 	return NewAddressParser(ds, LLMConfig{Model: model})
 }
 
@@ -114,13 +154,46 @@ func NewAddressParser(ds *data.DataStore, cfg LLMConfig) *AddressParser {
 	if cfg.Model == "" {
 		cfg.Model = defaultGeminiModel
 	}
+	if cfg.VertexLocation == "" {
+		cfg.VertexLocation = defaultVertexLocation
+	}
+
+	var adc *adcUserCreds
+	if cfg.ADCPath != "" {
+		if creds, err := loadADCUserCreds(cfg.ADCPath); err == nil {
+			adc = creds
+			if cfg.VertexProject == "" {
+				cfg.VertexProject = creds.QuotaProjectID
+			}
+			if cfg.Provider == "" && cfg.VertexProject != "" {
+				cfg.Provider = "vertex_ai"
+			}
+		}
+	}
+
 	return &AddressParser{
 		ds:  ds,
 		cfg: cfg,
+		adc: adc,
 		client: &http.Client{
 			Timeout: 25 * time.Second,
 		},
 	}
+}
+
+func loadADCUserCreds(path string) (*adcUserCreds, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c adcUserCreds
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return nil, err
+	}
+	if c.Type != "authorized_user" || c.ClientID == "" || c.ClientSecret == "" || c.RefreshToken == "" {
+		return nil, errors.New("unsupported or incomplete ADC file")
+	}
+	return &c, nil
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -140,7 +213,13 @@ func (p *AddressParser) isConfigured() bool {
 	case "google_ai":
 		return p.cfg.APIKey != ""
 	case "vertex_ai":
-		return p.cfg.APIKey != "" || (p.cfg.VertexProject != "" && p.cfg.AccessToken != "")
+		if p.cfg.APIKey != "" {
+			return true
+		}
+		if p.cfg.VertexProject != "" && (p.cfg.AccessToken != "" || p.adc != nil) {
+			return true
+		}
+		return false
 	default:
 		return false
 	}
@@ -152,12 +231,16 @@ func (p *AddressParser) Status() LLMStatus {
 			Configured: false,
 			Provider:   "disabled",
 			Model:      p.cfg.Model,
-			Label:      "Disabled — set GEMINI_API_KEY or VERTEX_API_KEY",
+			Label:      "Disabled — configure Vertex AI ADC or set GEMINI_API_KEY",
 		}
 	}
 	label := fmt.Sprintf("Google AI · %s", p.cfg.Model)
 	if p.cfg.Provider == "vertex_ai" {
-		label = fmt.Sprintf("Vertex AI · %s", p.cfg.Model)
+		if p.adc != nil {
+			label = fmt.Sprintf("Vertex AI (ADC) · %s", p.cfg.Model)
+		} else {
+			label = fmt.Sprintf("Vertex AI · %s", p.cfg.Model)
+		}
 	}
 	return LLMStatus{
 		Configured: true,
@@ -167,16 +250,79 @@ func (p *AddressParser) Status() LLMStatus {
 	}
 }
 
-func (p *AddressParser) endpointAndAuth() (endpoint string, headerKey string, headerVal string, err error) {
+func (p *AddressParser) getADCAccessToken(ctx context.Context) (string, error) {
+	if p.adc == nil {
+		return "", ErrLLMNotConfigured
+	}
+	p.tokenMu.Lock()
+	defer p.tokenMu.Unlock()
+
+	if p.cachedToken != "" && time.Now().Before(p.tokenExpiry.Add(-60*time.Second)) {
+		return p.cachedToken, nil
+	}
+
+	tokenURL := p.cfg.TokenURL
+	if tokenURL == "" {
+		tokenURL = defaultOAuthTokenURL
+	}
+
+	form := url.Values{}
+	form.Set("grant_type", "refresh_token")
+	form.Set("client_id", p.adc.ClientID)
+	form.Set("client_secret", p.adc.ClientSecret)
+	form.Set("refresh_token", p.adc.RefreshToken)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", fmt.Errorf("build OAuth2 refresh request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("ADC token refresh failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	if err != nil {
+		return "", fmt.Errorf("read OAuth2 token response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("ADC token refresh HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var tokResp struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
+	}
+	if err := json.Unmarshal(body, &tokResp); err != nil {
+		return "", fmt.Errorf("decode OAuth2 token response: %w", err)
+	}
+	if tokResp.AccessToken == "" {
+		return "", errors.New("OAuth2 token response missing access_token")
+	}
+	if tokResp.ExpiresIn <= 0 {
+		tokResp.ExpiresIn = 3600
+	}
+
+	p.cachedToken = tokResp.AccessToken
+	p.tokenExpiry = time.Now().Add(time.Duration(tokResp.ExpiresIn) * time.Second)
+	return p.cachedToken, nil
+}
+
+func (p *AddressParser) endpointAndHeaders(ctx context.Context) (endpoint string, headers map[string]string, err error) {
 	modelPath := url.PathEscape(p.cfg.Model)
+	headers = make(map[string]string)
+
 	switch p.cfg.Provider {
 	case "google_ai":
 		base := strings.TrimRight(p.cfg.BaseURL, "/")
 		if base == "" {
 			base = "https://generativelanguage.googleapis.com"
 		}
-		return fmt.Sprintf("%s/v1beta/models/%s:generateContent", base, modelPath),
-			"x-goog-api-key", p.cfg.APIKey, nil
+		headers["x-goog-api-key"] = p.cfg.APIKey
+		return fmt.Sprintf("%s/v1beta/models/%s:generateContent", base, modelPath), headers, nil
 
 	case "vertex_ai":
 		if p.cfg.APIKey != "" {
@@ -185,11 +331,24 @@ func (p *AddressParser) endpointAndAuth() (endpoint string, headerKey string, he
 				base = "https://aiplatform.googleapis.com"
 			}
 			return fmt.Sprintf("%s/v1/publishers/google/models/%s:generateContent?key=%s",
-				base, modelPath, url.QueryEscape(p.cfg.APIKey)), "", "", nil
+				base, modelPath, url.QueryEscape(p.cfg.APIKey)), headers, nil
 		}
+
+		token := p.cfg.AccessToken
+		if token == "" && p.adc != nil {
+			token, err = p.getADCAccessToken(ctx)
+			if err != nil {
+				return "", nil, err
+			}
+			headers["x-goog-user-project"] = p.cfg.VertexProject
+		}
+		if token == "" {
+			return "", nil, ErrLLMNotConfigured
+		}
+
 		loc := p.cfg.VertexLocation
 		if loc == "" {
-			loc = "us-central1"
+			loc = defaultVertexLocation
 		}
 		base := strings.TrimRight(p.cfg.BaseURL, "/")
 		if base == "" {
@@ -199,12 +358,12 @@ func (p *AddressParser) endpointAndAuth() (endpoint string, headerKey string, he
 				base = fmt.Sprintf("https://%s-aiplatform.googleapis.com", loc)
 			}
 		}
+		headers["Authorization"] = "Bearer " + token
 		return fmt.Sprintf("%s/v1/projects/%s/locations/%s/publishers/google/models/%s:generateContent",
-				base, url.PathEscape(p.cfg.VertexProject), url.PathEscape(loc), modelPath),
-			"Authorization", "Bearer " + p.cfg.AccessToken, nil
+			base, url.PathEscape(p.cfg.VertexProject), url.PathEscape(loc), modelPath), headers, nil
 
 	default:
-		return "", "", "", ErrLLMNotConfigured
+		return "", nil, ErrLLMNotConfigured
 	}
 }
 
@@ -276,7 +435,7 @@ func (p *AddressParser) Parse(ctx context.Context, req ParseAddressRequest) (*Pa
 		return nil, errors.New("both from_text and to_text are required")
 	}
 
-	endpoint, hdrKey, hdrVal, err := p.endpointAndAuth()
+	endpoint, headers, err := p.endpointAndHeaders(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -338,8 +497,8 @@ func (p *AddressParser) Parse(ctx context.Context, req ParseAddressRequest) (*Pa
 		return nil, fmt.Errorf("build http request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	if hdrKey != "" {
-		httpReq.Header.Set(hdrKey, hdrVal)
+	for k, v := range headers {
+		httpReq.Header.Set(k, v)
 	}
 
 	start := time.Now()

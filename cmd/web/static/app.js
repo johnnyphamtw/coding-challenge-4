@@ -307,7 +307,7 @@
     btn.classList.toggle('btn-llm-active', configured);
     btn.title = configured
       ? `Parse messy Vietnamese addresses with ${llm.label}`
-      : 'LLM disabled — set GEMINI_API_KEY or VERTEX_API_KEY to enable';
+      : 'LLM disabled — configure Vertex AI ADC or set GEMINI_API_KEY to enable';
     if (badge && llm?.label) {
       badge.textContent = llm.label;
     }
