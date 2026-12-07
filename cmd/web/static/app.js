@@ -442,6 +442,28 @@
     });
 
     updateLLMButtonState();
+    renderFuelBoardStatus();
+  }
+
+  function todayISO() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function renderFuelBoardStatus(note) {
+    const el = $('fuelBoardStatus');
+    if (!el) return;
+    const boards = state.metadata?.fuel_boards || [];
+    if (boards.length === 0) {
+      el.textContent = note || 'No fuel boards loaded';
+      return;
+    }
+    const latest = boards[boards.length - 1];
+    const isToday = latest.effective_from === todayISO();
+    el.innerHTML = `<span class="${isToday ? 'accent-emerald' : ''}">${isToday ? 'LIVE' : 'BOARD'} ${esc(latest.effective_from)}</span> · P ${fmtNum(latest.petrol)} / D ${fmtNum(latest.diesel)}${note ? ` · ${esc(note)}` : ''}`;
   }
 
   // --- Event Binding ---
@@ -555,7 +577,9 @@
     });
 
     document.querySelectorAll('[data-set-date]').forEach((btn) => {
-      btn.addEventListener('click', () => { $('inpDate').value = btn.dataset.setDate; });
+      btn.addEventListener('click', () => {
+        $('inpDate').value = btn.dataset.setDate === 'today' ? todayISO() : btn.dataset.setDate;
+      });
     });
 
     ['inpWeight', 'inpL', 'inpW', 'inpH'].forEach((id) => {
@@ -605,9 +629,28 @@
     document.querySelectorAll('[data-ov-date]').forEach((btn) => {
       btn.addEventListener('click', () => {
         $('chkDateOverride').checked = true;
-        $('inpOvDate').value = btn.dataset.ovDate;
+        $('inpOvDate').value = btn.dataset.ovDate === 'today' ? todayISO() : btn.dataset.ovDate;
         triggerSandboxUpdate();
       });
+    });
+
+    $('btnFuelSync')?.addEventListener('click', async () => {
+      const btn = $('btnFuelSync');
+      btn.disabled = true;
+      btn.textContent = 'Syncing…';
+      try {
+        const res = await apiFetch('/api/fuel-sync', { method: 'POST' });
+        if (res.fuel_boards && state.metadata) {
+          state.metadata.fuel_boards = res.fuel_boards;
+        }
+        renderFuelBoardStatus(res.updated ? 'synced' : (res.fallback ? 'fallback' : 'up to date'));
+        if (state.whatIfResult) triggerSandboxUpdate();
+      } catch (err) {
+        renderFuelBoardStatus('fallback');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Sync Fuel';
+      }
     });
 
     const sandboxInputs = [

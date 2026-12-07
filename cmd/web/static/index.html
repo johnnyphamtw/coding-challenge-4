@@ -188,12 +188,18 @@
                 <button type="button" class="era-chip sandbox-date-btn" data-ov-date="2025-06-30">06-30 Pre</button>
                 <button type="button" class="era-chip sandbox-date-btn" data-ov-date="2025-07-01">07-01 Merger</button>
                 <button type="button" class="era-chip sandbox-date-btn" data-ov-date="2025-09-08">09-08 Sept</button>
+                <button type="button" class="era-chip sandbox-date-btn" data-ov-date="today">Today (Live)</button>
               </div>
               <input id="inpOvDate" type="date" class="text-input mono" value="2025-07-01" />
             </div>
           </div>
 
           <div class="sandbox-card">
+            <div class="sandbox-card-head">
+              <span id="fuelBoardStatus" class="mono muted" style="font-size:11px;">Latest board: —</span>
+              <button type="button" id="btnFuelSync" class="btn btn-ghost btn-xs" title="Check fuel-prices.json and sync today's Petrolimex prices if stale">Sync Fuel</button>
+            </div>
+            <div class="sandbox-divider"></div>
             <div class="sandbox-card-head">
               <label class="toggle-label">
                 <input type="checkbox" id="chkDieselOverride" />
@@ -1122,6 +1128,7 @@
           <button type="button" class="era-chip" data-set-date="2025-06-30">06-30 Pre-Merger</button>
           <button type="button" class="era-chip" data-set-date="2025-07-01">07-01 Merger</button>
           <button type="button" class="era-chip" data-set-date="2025-09-08">09-08 Distance</button>
+          <button type="button" class="era-chip" data-set-date="today">Today (Live)</button>
         </div>
 
         <div class="field">

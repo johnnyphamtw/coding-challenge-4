@@ -200,6 +200,11 @@ func loadFuelPrices(dir string, ds *DataStore) error {
 	return nil
 }
 
+// ReloadFuelPrices re-reads fuel-prices.json into ds.FuelPrices.
+func (ds *DataStore) ReloadFuelPrices(dir string) error {
+	return loadFuelPrices(dir, ds)
+}
+
 func loadCapacity(dir string, ds *DataStore) error {
 	raw, err := os.ReadFile(filepath.Join(dir, "capacity.json"))
 	if err != nil {

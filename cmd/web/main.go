@@ -18,6 +18,7 @@ import (
 	"mini-delivery/internal/data"
 	"mini-delivery/internal/dispatch"
 	"mini-delivery/internal/engine"
+	"mini-delivery/internal/fuelsync"
 	"mini-delivery/internal/models"
 )
 
@@ -29,6 +30,7 @@ type Server struct {
 	eng          *engine.Engine
 	ds           *data.DataStore
 	addrParser   *AddressParser
+	dataDir      string
 	examplesPath string
 	presets      []PresetScenario
 }
@@ -115,6 +117,7 @@ func NewServer(dataDir, examplesPath string) (*Server, error) {
 		eng:          engine.New(ds),
 		ds:           ds,
 		addrParser:   NewAddressParserFromEnv(ds),
+		dataDir:      dataDir,
 		examplesPath: examplesPath,
 	}
 	if err := s.loadPresets(); err != nil {
@@ -347,6 +350,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/state", s.handleState)
 	mux.HandleFunc("/api/reset", s.handleReset)
 	mux.HandleFunc("/api/benchmark", s.handleBenchmark)
+	mux.HandleFunc("/api/fuel-sync", s.handleFuelSync)
 	mux.HandleFunc("/api/parse-address", s.handleParseAddress)
 
 	// Static SPA assets embedded in binary
@@ -796,6 +800,49 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleFuelSync(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	res, err := fuelsync.SyncIfStale(s.dataDir)
+	s.mu.Lock()
+	if err == nil && res.Updated {
+		_ = s.ds.ReloadFuelPrices(s.dataDir)
+	}
+	boards := s.ds.FuelPrices.Boards()
+	s.mu.Unlock()
+
+	type FuelBoardItem struct {
+		EffectiveFrom string `json:"effective_from"`
+		Petrol        int    `json:"petrol"`
+		Diesel        int    `json:"diesel"`
+	}
+	items := make([]FuelBoardItem, 0, len(boards))
+	for _, b := range boards {
+		items = append(items, FuelBoardItem{
+			EffectiveFrom: b.Date.Format("2006-01-02"),
+			Petrol:        b.Data.Petrol,
+			Diesel:        b.Data.Diesel,
+		})
+	}
+
+	payload := map[string]interface{}{
+		"ok":          err == nil,
+		"updated":     res.Updated,
+		"entry":       res.Entry,
+		"message":     res.Message,
+		"fuel_boards": items,
+	}
+	if err != nil {
+		payload["fallback"] = true
+		payload["error"] = err.Error()
+		payload["message"] = "Fallback to existing fuel-prices.json"
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
 func main() {
 	defaultPort := os.Getenv("PORT")
 	if defaultPort == "" {
@@ -806,6 +853,17 @@ func main() {
 	dataDir := flag.String("data", "./data", "Path to reference data directory")
 	examplesPath := flag.String("examples", "./examples/worked-examples.json", "Path to worked examples JSON")
 	flag.Parse()
+
+	// Sync today's live fuel prices into fuel-prices.json before loading DataStore.
+	// Any failure falls back cleanly to the existing JSON file.
+	if os.Getenv("FUEL_SYNC_DISABLE") != "1" {
+		if res, err := fuelsync.SyncIfStale(*dataDir); err != nil {
+			fmt.Fprintf(os.Stderr, "[FuelSync] Fallback to existing fuel-prices.json: %v\n", err)
+		} else if res.Updated {
+			fmt.Fprintf(os.Stderr, "[FuelSync] Updated fuel-prices.json for %s (petrol=%d, diesel=%d)\n",
+				res.Entry.EffectiveFrom, res.Entry.Petrol, res.Entry.Diesel)
+		}
+	}
 
 	srv, err := NewServer(*dataDir, *examplesPath)
 	if err != nil {
