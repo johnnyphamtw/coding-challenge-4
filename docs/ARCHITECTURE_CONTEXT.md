@@ -11,7 +11,7 @@
 |---|---|---|
 | `run.sh` | Portable CLI entrypoint; resolves caller-relative `dataDir`, incrementally builds `./engine`, and `exec`s it | Build binary only |
 | `cmd/engine/main.go` | Streaming stdin → stdout JSONL runner (zero `time.Now()` calls, 1 MB scanner buffer, 256 KB stdout buffer) | Orchestrates `Engine` |
-| `cmd/web/` | 4-page presentation/demo Web UI and sandbox API (not part of the CLI judge binary) | UI session state |
+| `cmd/web/` | 4/5-page presentation/demo Web UI, sandbox API, and isolated Gemini messy-address adapter (`addr_llm.go`, see [`docs/LLM_ADDRESS_PARSER.md`](LLM_ADDRESS_PARSER.md)) | UI session state |
 | `cmd/loadgen/` | Synthetic 1M-order JSONL load generator for AC-09 benchmarking | Writes `load/*.jsonl` |
 | `internal/models/` | Pure domain types (`RawOrder`, `ResolvedAddress`, `Lane`, `Vehicle`, `FeesConfig`, `QuoteOutput`, `RejectionReason`) | No |
 | `internal/normalize/` | Single canonical Vietnamese normalizer `normalize.Name(s)` (NFC → trim/collapse spaces → lowercase → strip 1 prefix) | No |

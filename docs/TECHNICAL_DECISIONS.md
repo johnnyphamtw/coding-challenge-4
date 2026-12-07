@@ -26,6 +26,7 @@
 - [ADR-13: Untyped JSON Ingestion (`interface{}`) for Strict AC-04 Precedence](#adr-13-untyped-json-ingestion-interface-for-strict-ac-04-precedence)
 - [ADR-14: Dual-Path Execution (`ProcessOrder` vs `ProcessOrderWithTrace` & Isolated Web UI)](#adr-14-dual-path-execution-processorder-vs-processorderwithtrace--isolated-web-ui)
 - [ADR-15: 20M-Order Distributed Scale Architecture](#adr-15-20m-order-distributed-scale-architecture)
+- [ADR-16: Isolated Edge LLM Adapter (Vertex AI ADC & Google AI Studio)](#adr-16-isolated-edge-llm-adapter-vertex-ai-adc--google-ai-studio)
 
 ---
 
@@ -328,3 +329,24 @@ Because a pre-merger motorbike order from `Bình Dương` can slip across `Merge
 ### Trade-Offs Accepted
 - **Gained**: Linear scaling across stateless pricing nodes, zero lock contention across hubs, deterministic arrival order within each hub, and clean handling of Merger Day hub handoffs via merged-group partition keys.
 - **Accepted**: Slight architectural complexity (two-tier Kafka + Redis topology) and hot-partition sizing required for the busiest hub (`Hồ Chí Minh` / `Hà Nội` — still well within one Go worker's ~200k orders/sec capacity!).
+
+---
+
+## ADR-16: Isolated Edge LLM Adapter (Vertex AI ADC & Google AI Studio)
+
+### Context
+Challenge Section 3.3 offers a Creative Bonus for *"an LLM that turns a messy address into the structured input"*, while the core CLI engine must stay 100% offline, deterministic, zero-clock, and sub-60s on 1M orders.
+
+### Decision
+Implement `AddressParser` strictly inside `cmd/web/addr_llm.go` using Go's standard library `net/http` (zero external SDK dependencies):
+- Ground the system prompt dynamically from `DataStore` (`Provinces`, `MappingRows`, `MergerDate`) and request strict JSON output (`responseMimeType: "application/json"` + `responseSchema`, `temperature: 0`).
+- Support **Vertex AI ADC** (`authorized_user` JSON → auto-refreshed OAuth2 Bearer token + `x-goog-user-project`, defaulting to `gemini-3-flash-preview` on `global`) alongside Google AI Studio (`GEMINI_API_KEY`) and Vertex AI Express (`VERTEX_API_KEY`).
+- When unconfigured, return `503 Service Unavailable` and grey out / disable the UI button cleanly instead of faking LLM output.
+
+### Alternatives Considered
+- **Embedding LLM calls inside `internal/engine`**: Violates offline determinism, breaks 1M-order throughput, and risks non-deterministic judge runs.
+- **Pulling in the full `cloud.google.com/go/vertexai` SDK**: Adds dozens of transitive Go module dependencies for a single REST `generateContent` endpoint.
+
+### Trade-Offs Accepted
+- **Gained**: Clean boundary (*probabilistic AI at the UI edge, deterministic integer Go engine at the core*), zero extra dependencies, zero static secrets with Vertex AI ADC, and 100% offline mocked tests in `make verify`.
+- **Accepted**: ADC support currently targets `authorized_user` developer credentials (from `gcloud auth application-default login`); service-account JWT signing can be added later if deployed to unattended cloud servers. See [`docs/LLM_ADDRESS_PARSER.md`](LLM_ADDRESS_PARSER.md) for setup and customization.
