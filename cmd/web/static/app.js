@@ -39,12 +39,25 @@
       presetId: 'order-0001',
     },
     {
-      title: '6. 1M Benchmark (5.10s) & 20M Scale',
+      title: '6. Live Vietnam Fuel Prices (fuelsync)',
+      cue: 'Startup component checks latest effective_from in fuel-prices.json; if stale, fetches public Petrolimex tbody (3s timeout, atomic write, silent fallback). Shifted to Today to show today’s live board!',
+      page: 'whatif',
+      presetId: 'order-0001',
+      action: 'liveFuelToday',
+    },
+    {
+      title: '7. Messy Addresses via Gemini / Vertex AI (ADR-16)',
+      cue: 'LLM at the edge, deterministic Go at the core: Vertex AI ADC auto-discovery & OAuth2 refresh turns noisy Vietnamese text into structured fields, then hands off to the exact Go pricing engine.',
+      page: 'pipeline',
+      action: 'openMessyDrawer',
+    },
+    {
+      title: '8. 1M Benchmark (5.10s) & 20M Scale',
       cue: 'Run 50k–100k orders live on the exact CLI hot path (196k ops/s via 64-day dayBlock), then walk through the 20M Kafka hub-partition design.',
       page: 'scale',
     },
     {
-      title: '7. Trade-Offs, Working with AI & TDD',
+      title: '9. Trade-Offs, Working with AI & TDD',
       cue: 'Highlight ADR trade-offs, Gemini Flash subagents, 2 real AI bugs caught (Xã prefix & firstAvailable), Red→Green→Refactor commits, and live-change seams.',
       page: 'design',
     },
@@ -253,6 +266,9 @@
     state.presenterIdx = idx;
     renderPresenterDock();
 
+    closeOrderDrawer();
+    closeMessyDrawer();
+
     const beat = PRESENTER_BEATS[idx];
     switchPage(beat.page);
     if (beat.presetId && state.presets.some((p) => p.id === beat.presetId)) {
@@ -267,6 +283,28 @@
       } else if (beat.page === 'network') {
         renderRoadMap();
         renderHubMonitor();
+      }
+    }
+
+    if (beat.action === 'liveFuelToday') {
+      const chk = $('chkDateOverride');
+      const inp = $('inpOvDate');
+      if (chk && inp) {
+        chk.checked = true;
+        inp.value = todayISO();
+        triggerSandboxUpdate();
+      }
+      renderFuelBoardStatus();
+    } else if (beat.action === 'openMessyDrawer') {
+      if (state.metadata?.llm?.configured) {
+        const ex = MESSY_EXAMPLES[0];
+        if (ex) {
+          $('inpMessyDate').value = ex.date;
+          $('inpMessyWeight').value = ex.weight;
+          $('inpMessyFrom').value = ex.from;
+          $('inpMessyTo').value = ex.to;
+        }
+        openMessyDrawer();
       }
     }
   }
