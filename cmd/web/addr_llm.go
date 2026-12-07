@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	defaultGeminiModel    = "gemini-2.5-flash"
-	defaultVertexLocation = "us-central1"
+	defaultGeminiModel    = "gemini-3-flash-preview"
+	defaultVertexLocation = "global"
 	defaultOAuthTokenURL  = "https://oauth2.googleapis.com/token"
 )
 

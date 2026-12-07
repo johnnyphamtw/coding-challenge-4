@@ -312,7 +312,7 @@ func TestAddressParser_VertexAI_ADC_RefreshAndCache(t *testing.T) {
 
 	parser := NewAddressParser(ds, LLMConfig{
 		Provider: "vertex_ai",
-		Model:    "gemini-2.5-flash",
+		Model:    "gemini-3-flash-preview",
 		ADCPath:  adcPath,
 		TokenURL: tokenSrv.URL,
 		BaseURL:  vertexSrv.URL,
@@ -334,7 +334,7 @@ func TestAddressParser_VertexAI_ADC_RefreshAndCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ADC Parse #1 failed: %v", err)
 	}
-	wantPath := "/v1/projects/coding-challenge-test/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent"
+	wantPath := "/v1/projects/coding-challenge-test/locations/global/publishers/google/models/gemini-3-flash-preview:generateContent"
 	if gotPath != wantPath {
 		t.Errorf("Vertex path = %q, want %q", gotPath, wantPath)
 	}
