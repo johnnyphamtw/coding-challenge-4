@@ -514,35 +514,26 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		return 115.0 + (lon-102.0)*39.5, 24.0 + (23.6-lat)*41.0
 	}
 
-	coords := map[string]struct {
-		lat, lon   float64
-		zone       string
-		islandNote string
-	}{
-		"hà nội":      {lat: 21.03, lon: 105.85, zone: "north"},
-		"bắc ninh":    {lat: 21.19, lon: 106.08, zone: "north"},
-		"hải phòng":   {lat: 20.84, lon: 106.68, zone: "north"},
-		"đà nẵng":     {lat: 16.05, lon: 108.21, zone: "central"},
-		"quảng nam":   {lat: 15.57, lon: 108.47, zone: "central"},
-		"bình phước":  {lat: 11.53, lon: 106.90, zone: "south"},
-		"bình dương":  {lat: 11.00, lon: 106.65, zone: "south"},
-		"đồng nai":    {lat: 10.95, lon: 107.00, zone: "south"},
-		"hồ chí minh": {lat: 10.78, lon: 106.70, zone: "south"},
-		"an giang":    {lat: 10.22, lon: 103.98, zone: "south", islandNote: "Phú Quốc Island (An Giang) — No road connection"},
-	}
-
 	preCapBoard := s.ds.Capacity.Lookup(s.ds.MergerDate.AddDate(0, 0, -1))
 	postCapBoard := s.ds.Capacity.Lookup(s.ds.MergerDate)
 
 	nodes := make([]GraphNode, 0, len(s.ds.Provinces))
 	for normProv := range s.ds.Provinces {
 		display := s.ds.DisplayName(normProv)
-		c := coords[normProv]
+		_, connected := s.ds.Roads.Adj[normProv]
+		c := vietnamProvinceCoords[normProv]
+		if normProv == "an giang" && !connected {
+			c = provinceCoord{
+				lat:        10.22,
+				lon:        103.98,
+				zone:       "south",
+				islandNote: "Phú Quốc Island (An Giang) — No road connection",
+			}
+		}
 		if c.lat == 0 && c.lon == 0 {
 			c.lat, c.lon, c.zone = 16.0, 107.0, "central"
 		}
 		px, py := projectVN(c.lon, c.lat)
-		_, connected := s.ds.Roads.Adj[normProv]
 		preKG := 0
 		if preCapBoard != nil {
 			preKG = preCapBoard.Hubs[normProv] / 1000

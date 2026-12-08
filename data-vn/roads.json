@@ -1,0 +1,737 @@
+{
+  "effective_from": "2025-09-01",
+  "motorbike_max_km": 50,
+  "extra_day_km": 500,
+  "roads": [
+    {
+      "from": "Hà Giang",
+      "to": "Cao Bằng",
+      "km": 223
+    },
+    {
+      "from": "Hà Giang",
+      "to": "Bắc Kạn",
+      "km": 218
+    },
+    {
+      "from": "Hà Giang",
+      "to": "Tuyên Quang",
+      "km": 152
+    },
+    {
+      "from": "Hà Giang",
+      "to": "Lào Cai",
+      "km": 200
+    },
+    {
+      "from": "Hà Giang",
+      "to": "Yên Bái",
+      "km": 205
+    },
+    {
+      "from": "Cao Bằng",
+      "to": "Bắc Kạn",
+      "km": 114
+    },
+    {
+      "from": "Cao Bằng",
+      "to": "Lạng Sơn",
+      "km": 126
+    },
+    {
+      "from": "Bắc Kạn",
+      "to": "Tuyên Quang",
+      "km": 117
+    },
+    {
+      "from": "Bắc Kạn",
+      "to": "Thái Nguyên",
+      "km": 88
+    },
+    {
+      "from": "Bắc Kạn",
+      "to": "Lạng Sơn",
+      "km": 177
+    },
+    {
+      "from": "Tuyên Quang",
+      "to": "Yên Bái",
+      "km": 57
+    },
+    {
+      "from": "Tuyên Quang",
+      "to": "Hòa Bình",
+      "km": 134
+    },
+    {
+      "from": "Tuyên Quang",
+      "to": "Thái Nguyên",
+      "km": 85
+    },
+    {
+      "from": "Tuyên Quang",
+      "to": "Phú Thọ",
+      "km": 78
+    },
+    {
+      "from": "Tuyên Quang",
+      "to": "Vĩnh Phúc",
+      "km": 83
+    },
+    {
+      "from": "Lào Cai",
+      "to": "Lai Châu",
+      "km": 102
+    },
+    {
+      "from": "Lào Cai",
+      "to": "Sơn La",
+      "km": 246
+    },
+    {
+      "from": "Lào Cai",
+      "to": "Yên Bái",
+      "km": 169
+    },
+    {
+      "from": "Điện Biên",
+      "to": "Lai Châu",
+      "km": 198
+    },
+    {
+      "from": "Điện Biên",
+      "to": "Sơn La",
+      "km": 155
+    },
+    {
+      "from": "Lai Châu",
+      "to": "Sơn La",
+      "km": 209
+    },
+    {
+      "from": "Sơn La",
+      "to": "Yên Bái",
+      "km": 211
+    },
+    {
+      "from": "Sơn La",
+      "to": "Hòa Bình",
+      "km": 229
+    },
+    {
+      "from": "Sơn La",
+      "to": "Phú Thọ",
+      "km": 230
+    },
+    {
+      "from": "Yên Bái",
+      "to": "Hòa Bình",
+      "km": 140
+    },
+    {
+      "from": "Yên Bái",
+      "to": "Phú Thọ",
+      "km": 83
+    },
+    {
+      "from": "Hòa Bình",
+      "to": "Phú Thọ",
+      "km": 77
+    },
+    {
+      "from": "Hòa Bình",
+      "to": "Hà Nội",
+      "km": 76
+    },
+    {
+      "from": "Hòa Bình",
+      "to": "Vĩnh Phúc",
+      "km": 78
+    },
+    {
+      "from": "Hòa Bình",
+      "to": "Hưng Yên",
+      "km": 114
+    },
+    {
+      "from": "Hòa Bình",
+      "to": "Hà Nam",
+      "km": 104
+    },
+    {
+      "from": "Hòa Bình",
+      "to": "Ninh Bình",
+      "km": 134
+    },
+    {
+      "from": "Hòa Bình",
+      "to": "Thanh Hóa",
+      "km": 162
+    },
+    {
+      "from": "Thái Nguyên",
+      "to": "Lạng Sơn",
+      "km": 148
+    },
+    {
+      "from": "Thái Nguyên",
+      "to": "Bắc Giang",
+      "km": 62
+    },
+    {
+      "from": "Thái Nguyên",
+      "to": "Hà Nội",
+      "km": 70
+    },
+    {
+      "from": "Thái Nguyên",
+      "to": "Vĩnh Phúc",
+      "km": 73
+    },
+    {
+      "from": "Thái Nguyên",
+      "to": "Bắc Ninh",
+      "km": 62
+    },
+    {
+      "from": "Lạng Sơn",
+      "to": "Bắc Giang",
+      "km": 101
+    },
+    {
+      "from": "Lạng Sơn",
+      "to": "Quảng Ninh",
+      "km": 176
+    },
+    {
+      "from": "Lạng Sơn",
+      "to": "Hải Dương",
+      "km": 150
+    },
+    {
+      "from": "Bắc Giang",
+      "to": "Quảng Ninh",
+      "km": 154
+    },
+    {
+      "from": "Bắc Giang",
+      "to": "Bắc Ninh",
+      "km": 21
+    },
+    {
+      "from": "Bắc Giang",
+      "to": "Hải Dương",
+      "km": 72
+    },
+    {
+      "from": "Bắc Giang",
+      "to": "Hải Phòng",
+      "km": 98
+    },
+    {
+      "from": "Phú Thọ",
+      "to": "Hà Nội",
+      "km": 74
+    },
+    {
+      "from": "Phú Thọ",
+      "to": "Vĩnh Phúc",
+      "km": 28
+    },
+    {
+      "from": "Hà Nội",
+      "to": "Vĩnh Phúc",
+      "km": 49
+    },
+    {
+      "from": "Hà Nội",
+      "to": "Bắc Ninh",
+      "km": 31
+    },
+    {
+      "from": "Hà Nội",
+      "to": "Hải Dương",
+      "km": 57
+    },
+    {
+      "from": "Hà Nội",
+      "to": "Hải Phòng",
+      "km": 113
+    },
+    {
+      "from": "Hà Nội",
+      "to": "Hưng Yên",
+      "km": 59
+    },
+    {
+      "from": "Hà Nội",
+      "to": "Hà Nam",
+      "km": 61
+    },
+    {
+      "from": "Quảng Ninh",
+      "to": "Hải Dương",
+      "km": 111
+    },
+    {
+      "from": "Quảng Ninh",
+      "to": "Hải Phòng",
+      "km": 54
+    },
+    {
+      "from": "Vĩnh Phúc",
+      "to": "Bắc Ninh",
+      "km": 58
+    },
+    {
+      "from": "Bắc Ninh",
+      "to": "Hải Dương",
+      "km": 53
+    },
+    {
+      "from": "Bắc Ninh",
+      "to": "Hưng Yên",
+      "km": 74
+    },
+    {
+      "from": "Hải Dương",
+      "to": "Hải Phòng",
+      "km": 51
+    },
+    {
+      "from": "Hải Dương",
+      "to": "Hưng Yên",
+      "km": 49
+    },
+    {
+      "from": "Hải Dương",
+      "to": "Thái Bình",
+      "km": 71
+    },
+    {
+      "from": "Hải Phòng",
+      "to": "Thái Bình",
+      "km": 75
+    },
+    {
+      "from": "Hải Phòng",
+      "to": "Hà Nam",
+      "km": 108
+    },
+    {
+      "from": "Hưng Yên",
+      "to": "Thái Bình",
+      "km": 53
+    },
+    {
+      "from": "Hưng Yên",
+      "to": "Hà Nam",
+      "km": 29
+    },
+    {
+      "from": "Hưng Yên",
+      "to": "Nam Định",
+      "km": 39
+    },
+    {
+      "from": "Thái Bình",
+      "to": "Nam Định",
+      "km": 22
+    },
+    {
+      "from": "Hà Nam",
+      "to": "Nam Định",
+      "km": 31
+    },
+    {
+      "from": "Hà Nam",
+      "to": "Ninh Bình",
+      "km": 39
+    },
+    {
+      "from": "Nam Định",
+      "to": "Ninh Bình",
+      "km": 32
+    },
+    {
+      "from": "Ninh Bình",
+      "to": "Thanh Hóa",
+      "km": 64
+    },
+    {
+      "from": "Thanh Hóa",
+      "to": "Nghệ An",
+      "km": 139
+    },
+    {
+      "from": "Nghệ An",
+      "to": "Hà Tĩnh",
+      "km": 51
+    },
+    {
+      "from": "Hà Tĩnh",
+      "to": "Quảng Bình",
+      "km": 149
+    },
+    {
+      "from": "Quảng Bình",
+      "to": "Quảng Trị",
+      "km": 97
+    },
+    {
+      "from": "Quảng Trị",
+      "to": "Huế",
+      "km": 71
+    },
+    {
+      "from": "Huế",
+      "to": "Đà Nẵng",
+      "km": 95
+    },
+    {
+      "from": "Đà Nẵng",
+      "to": "Quảng Nam",
+      "km": 64
+    },
+    {
+      "from": "Quảng Nam",
+      "to": "Quảng Ngãi",
+      "km": 69
+    },
+    {
+      "from": "Quảng Nam",
+      "to": "Kon Tum",
+      "km": 264
+    },
+    {
+      "from": "Quảng Ngãi",
+      "to": "Bình Định",
+      "km": 176
+    },
+    {
+      "from": "Quảng Ngãi",
+      "to": "Kon Tum",
+      "km": 196
+    },
+    {
+      "from": "Bình Định",
+      "to": "Phú Yên",
+      "km": 98
+    },
+    {
+      "from": "Bình Định",
+      "to": "Gia Lai",
+      "km": 167
+    },
+    {
+      "from": "Phú Yên",
+      "to": "Khánh Hòa",
+      "km": 118
+    },
+    {
+      "from": "Phú Yên",
+      "to": "Gia Lai",
+      "km": 224
+    },
+    {
+      "from": "Phú Yên",
+      "to": "Đắk Lắk",
+      "km": 185
+    },
+    {
+      "from": "Khánh Hòa",
+      "to": "Ninh Thuận",
+      "km": 104
+    },
+    {
+      "from": "Khánh Hòa",
+      "to": "Đắk Lắk",
+      "km": 188
+    },
+    {
+      "from": "Khánh Hòa",
+      "to": "Lâm Đồng",
+      "km": 134
+    },
+    {
+      "from": "Ninh Thuận",
+      "to": "Bình Thuận",
+      "km": 148
+    },
+    {
+      "from": "Ninh Thuận",
+      "to": "Lâm Đồng",
+      "km": 103
+    },
+    {
+      "from": "Bình Thuận",
+      "to": "Đắk Nông",
+      "km": 208
+    },
+    {
+      "from": "Bình Thuận",
+      "to": "Lâm Đồng",
+      "km": 160
+    },
+    {
+      "from": "Bình Thuận",
+      "to": "Đồng Nai",
+      "km": 151
+    },
+    {
+      "from": "Bình Thuận",
+      "to": "Bà Rịa - Vũng Tàu",
+      "km": 151
+    },
+    {
+      "from": "Kon Tum",
+      "to": "Gia Lai",
+      "km": 46
+    },
+    {
+      "from": "Gia Lai",
+      "to": "Đắk Lắk",
+      "km": 179
+    },
+    {
+      "from": "Đắk Lắk",
+      "to": "Đắk Nông",
+      "km": 121
+    },
+    {
+      "from": "Đắk Lắk",
+      "to": "Lâm Đồng",
+      "km": 194
+    },
+    {
+      "from": "Đắk Nông",
+      "to": "Lâm Đồng",
+      "km": 157
+    },
+    {
+      "from": "Đắk Nông",
+      "to": "Bình Phước",
+      "km": 118
+    },
+    {
+      "from": "Lâm Đồng",
+      "to": "Đồng Nai",
+      "km": 265
+    },
+    {
+      "from": "Bình Phước",
+      "to": "Tây Ninh",
+      "km": 108
+    },
+    {
+      "from": "Bình Phước",
+      "to": "Bình Dương",
+      "km": 90
+    },
+    {
+      "from": "Bình Phước",
+      "to": "Đồng Nai",
+      "km": 89
+    },
+    {
+      "from": "Tây Ninh",
+      "to": "Bình Dương",
+      "km": 84
+    },
+    {
+      "from": "Tây Ninh",
+      "to": "Hồ Chí Minh",
+      "km": 97
+    },
+    {
+      "from": "Tây Ninh",
+      "to": "Long An",
+      "km": 112
+    },
+    {
+      "from": "Bình Dương",
+      "to": "Đồng Nai",
+      "km": 24
+    },
+    {
+      "from": "Bình Dương",
+      "to": "Hồ Chí Minh",
+      "km": 31
+    },
+    {
+      "from": "Bình Dương",
+      "to": "Long An",
+      "km": 69
+    },
+    {
+      "from": "Đồng Nai",
+      "to": "Bà Rịa - Vũng Tàu",
+      "km": 82
+    },
+    {
+      "from": "Đồng Nai",
+      "to": "Hồ Chí Minh",
+      "km": 31
+    },
+    {
+      "from": "Bà Rịa - Vũng Tàu",
+      "to": "Hồ Chí Minh",
+      "km": 87
+    },
+    {
+      "from": "Hồ Chí Minh",
+      "to": "Long An",
+      "km": 49
+    },
+    {
+      "from": "Long An",
+      "to": "Tiền Giang",
+      "km": 24
+    },
+    {
+      "from": "Long An",
+      "to": "Đồng Tháp",
+      "km": 103
+    },
+    {
+      "from": "Tiền Giang",
+      "to": "Bến Tre",
+      "km": 18
+    },
+    {
+      "from": "Tiền Giang",
+      "to": "Vĩnh Long",
+      "km": 72
+    },
+    {
+      "from": "Tiền Giang",
+      "to": "Đồng Tháp",
+      "km": 94
+    },
+    {
+      "from": "Bến Tre",
+      "to": "Trà Vinh",
+      "km": 48
+    },
+    {
+      "from": "Bến Tre",
+      "to": "Vĩnh Long",
+      "km": 59
+    },
+    {
+      "from": "Trà Vinh",
+      "to": "Vĩnh Long",
+      "km": 66
+    },
+    {
+      "from": "Trà Vinh",
+      "to": "Cần Thơ",
+      "km": 83
+    },
+    {
+      "from": "Trà Vinh",
+      "to": "Sóc Trăng",
+      "km": 77
+    },
+    {
+      "from": "Vĩnh Long",
+      "to": "Đồng Tháp",
+      "km": 49
+    },
+    {
+      "from": "Vĩnh Long",
+      "to": "An Giang",
+      "km": 75
+    },
+    {
+      "from": "Vĩnh Long",
+      "to": "Cần Thơ",
+      "km": 44
+    },
+    {
+      "from": "Vĩnh Long",
+      "to": "Hậu Giang",
+      "km": 82
+    },
+    {
+      "from": "Đồng Tháp",
+      "to": "An Giang",
+      "km": 44
+    },
+    {
+      "from": "Đồng Tháp",
+      "to": "Kiên Giang",
+      "km": 96
+    },
+    {
+      "from": "Đồng Tháp",
+      "to": "Cần Thơ",
+      "km": 88
+    },
+    {
+      "from": "An Giang",
+      "to": "Kiên Giang",
+      "km": 76
+    },
+    {
+      "from": "An Giang",
+      "to": "Cần Thơ",
+      "km": 60
+    },
+    {
+      "from": "An Giang",
+      "to": "Hậu Giang",
+      "km": 85
+    },
+    {
+      "from": "Kiên Giang",
+      "to": "Cần Thơ",
+      "km": 111
+    },
+    {
+      "from": "Kiên Giang",
+      "to": "Hậu Giang",
+      "km": 63
+    },
+    {
+      "from": "Kiên Giang",
+      "to": "Cà Mau",
+      "km": 119
+    },
+    {
+      "from": "Cần Thơ",
+      "to": "Hậu Giang",
+      "km": 49
+    },
+    {
+      "from": "Cần Thơ",
+      "to": "Sóc Trăng",
+      "km": 63
+    },
+    {
+      "from": "Hậu Giang",
+      "to": "Sóc Trăng",
+      "km": 84
+    },
+    {
+      "from": "Hậu Giang",
+      "to": "Bạc Liêu",
+      "km": 73
+    },
+    {
+      "from": "Hậu Giang",
+      "to": "Cà Mau",
+      "km": 103
+    },
+    {
+      "from": "Sóc Trăng",
+      "to": "Bạc Liêu",
+      "km": 49
+    },
+    {
+      "from": "Bạc Liêu",
+      "to": "Cà Mau",
+      "km": 68
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package data
 
 import (
+	"sync"
 	"testing"
 
 	"mini-delivery/internal/models"
@@ -94,4 +95,91 @@ func TestExtraDays(t *testing.T) {
 	if days := ExtraDays(150, 200); days != 0 {
 		t.Errorf("expected 0 extra days for 150km / 200km, got %d", days)
 	}
+}
+
+func TestFloydWarshallMatchesDijkstra(t *testing.T) {
+	rg := &RoadGraph{
+		Adj: map[string][]Edge{
+			"a": {
+				{To: "b", Dist: 10},
+				{To: "c", Dist: 35}, // parallel edge (worse)
+				{To: "c", Dist: 30}, // parallel edge (better, still beaten by a->b->c = 25)
+			},
+			"b": {
+				{To: "a", Dist: 10},
+				{To: "c", Dist: 15},
+				{To: "d", Dist: 50},
+			},
+			"c": {
+				{To: "a", Dist: 35},
+				{To: "a", Dist: 30},
+				{To: "b", Dist: 15},
+				{To: "d", Dist: 10},
+			},
+			"d": {
+				{To: "b", Dist: 50},
+				{To: "c", Dist: 10},
+			},
+			"isolated": {},
+		},
+	}
+	rg.Precompute()
+
+	nodes := []string{"a", "b", "c", "d", "isolated", "unlisted"}
+	for _, u := range nodes {
+		for _, v := range nodes {
+			got := rg.ShortestPath(u, v)
+			var want int
+			if u == v {
+				want = 0
+			} else {
+				want = rg.dijkstra(u, v)
+			}
+			if got != want {
+				t.Fatalf("ShortestPath(%q, %q) = %d, dijkstra = %d", u, v, got, want)
+			}
+
+			rDist, rNodes, rHops := rg.ShortestPathWithRoute(u, v)
+			if rDist != want {
+				t.Fatalf("ShortestPathWithRoute(%q, %q) dist = %d, want %d", u, v, rDist, want)
+			}
+			if want == -1 {
+				if len(rNodes) != 0 || len(rHops) != 0 {
+					t.Fatalf("unreachable pair (%q, %q) returned non-empty route: %v %v", u, v, rNodes, rHops)
+				}
+				continue
+			}
+			if len(rNodes) == 0 || rNodes[0] != u || rNodes[len(rNodes)-1] != v {
+				t.Fatalf("invalid route endpoints for (%q, %q): %v", u, v, rNodes)
+			}
+			sum := 0
+			for i, h := range rHops {
+				if h.From != rNodes[i] || h.To != rNodes[i+1] {
+					t.Fatalf("hop %d mismatch: %+v vs nodes %v", i, h, rNodes)
+				}
+				sum += h.KM
+			}
+			if sum != rDist {
+				t.Fatalf("hop sum %d != dist %d for (%q, %q)", sum, rDist, u, v)
+			}
+		}
+	}
+
+	// Verify concurrent lock-free reads under -race
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				if d := rg.ShortestPath("a", "d"); d != 35 {
+					t.Errorf("concurrent ShortestPath(a,d) = %d, want 35", d)
+				}
+				if d, _, _ := rg.ShortestPathWithRoute("d", "a"); d != 35 {
+					t.Errorf("concurrent ShortestPathWithRoute(d,a) = %d, want 35", d)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

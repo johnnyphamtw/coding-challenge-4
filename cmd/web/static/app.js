@@ -1970,30 +1970,60 @@
       }
     };
 
-    // Draw National-Scale Road Edges
-    g.edges.forEach((e) => {
-      const a = nodeByNorm[normKey(e.from)], b = nodeByNorm[normKey(e.to)];
-      if (!a || !b) return;
-      const na = normKey(e.from), nb = normKey(e.to);
-      const key = na < nb ? `${na}|${nb}` : `${nb}|${na}`;
-      const bothSE = seClusterSet.has(na) && seClusterSet.has(nb);
+    const isFullNetwork = g.nodes.length > 15;
+    const majorHubLabels = new Set([
+      'hà nội', 'hải phòng', 'lào cai', 'nghệ an', 'huế',
+      'đà nẵng', 'khánh hòa', 'đắk lắk', 'hồ chí minh', 'cần thơ', 'cà mau',
+    ]);
 
-      if (e.km > 1000) {
-        // Hà Nội -> Hồ Chí Minh curved gracefully along National Highway 1A coastal corridor
-        drawEdge(a.px, a.py, b.px, b.py, e.km, key, {
-          curveX: 392, curveY: 360, lx: 382, ly: 432,
-        });
-      } else if (bothSE) {
-        // Draw crisp thin lines on national map (detailed pills live inside Southeast Metro Zoom Inset)
+    // Draw National-Scale Road Edges
+    if (isFullNetwork) {
+      // Pass 1: thin background highway network (no pills to avoid overlap)
+      g.edges.forEach((e) => {
+        const a = nodeByNorm[normKey(e.from)], b = nodeByNorm[normKey(e.to)];
+        if (!a || !b) return;
+        const na = normKey(e.from), nb = normKey(e.to);
+        const key = na < nb ? `${na}|${nb}` : `${nb}|${na}`;
+        if (activeEdgeKeys.has(key) || key === beatenDirectKey) return;
         drawEdge(a.px, a.py, b.px, b.py, e.km, key, { thin: true, hidePill: true });
-      } else {
-        // Central corridor (Đà Nẵng <-> Quảng Nam 70km)
+      });
+      // Pass 2: active route hops & beaten direct edges drawn on top with distance pills
+      g.edges.forEach((e) => {
+        const a = nodeByNorm[normKey(e.from)], b = nodeByNorm[normKey(e.to)];
+        if (!a || !b) return;
+        const na = normKey(e.from), nb = normKey(e.to);
+        const key = na < nb ? `${na}|${nb}` : `${nb}|${na}`;
+        if (!activeEdgeKeys.has(key) && key !== beatenDirectKey) return;
         drawEdge(a.px, a.py, b.px, b.py, e.km, key, {
-          lx: (a.px + b.px) / 2 - 30,
-          ly: (a.py + b.py) / 2 + 2,
+          thin: true,
+          hidePill: activeEdgeKeys.size > 8,
         });
-      }
-    });
+      });
+    } else {
+      g.edges.forEach((e) => {
+        const a = nodeByNorm[normKey(e.from)], b = nodeByNorm[normKey(e.to)];
+        if (!a || !b) return;
+        const na = normKey(e.from), nb = normKey(e.to);
+        const key = na < nb ? `${na}|${nb}` : `${nb}|${na}`;
+        const bothSE = seClusterSet.has(na) && seClusterSet.has(nb);
+
+        if (e.km > 1000) {
+          // Hà Nội -> Hồ Chí Minh curved gracefully along National Highway 1A coastal corridor
+          drawEdge(a.px, a.py, b.px, b.py, e.km, key, {
+            curveX: 392, curveY: 360, lx: 382, ly: 432,
+          });
+        } else if (bothSE) {
+          // Draw crisp thin lines on national map (detailed pills live inside Southeast Metro Zoom Inset)
+          drawEdge(a.px, a.py, b.px, b.py, e.km, key, { thin: true, hidePill: true });
+        } else {
+          // Central corridor (Đà Nẵng <-> Quảng Nam 70km)
+          drawEdge(a.px, a.py, b.px, b.py, e.km, key, {
+            lx: (a.px + b.px) / 2 - 30,
+            ly: (a.py + b.py) / 2 + 2,
+          });
+        }
+      });
+    }
 
     // If NO_ROUTE, draw dashed red connector from Phú Quốc Island -> destination
     if (isNoRoute) {
@@ -2033,10 +2063,10 @@
 
       let fill = n.connected ? mc.nodeFillConn : mc.nodeFillIso;
       let stroke = n.connected ? mc.nodeStrokeConn : mc.nodeStrokeIso;
-      let r = opts.small ? 4.8 : 7.5;
-      if (isOrigin) { fill = '#10b981'; stroke = mc.nodeOriginStroke; r = opts.small ? 6.2 : 9.2; }
-      else if (isDest) { fill = isNoRoute ? mc.edgeBeaten : '#06b6d4'; stroke = mc.nodeDestStroke; r = opts.small ? 6.2 : 9.2; }
-      else if (isOnPath) { fill = '#f59e0b'; stroke = mc.nodeHopStroke; r = opts.small ? 5.6 : 8.5; }
+      let r = opts.compact ? 3.5 : (opts.small ? 4.8 : 7.5);
+      if (isOrigin) { fill = '#10b981'; stroke = mc.nodeOriginStroke; r = opts.compact ? 6.4 : (opts.small ? 6.2 : 9.2); }
+      else if (isDest) { fill = isNoRoute ? mc.edgeBeaten : '#06b6d4'; stroke = mc.nodeDestStroke; r = opts.compact ? 6.4 : (opts.small ? 6.2 : 9.2); }
+      else if (isOnPath) { fill = '#f59e0b'; stroke = mc.nodeHopStroke; r = opts.compact ? 5.0 : (opts.small ? 5.6 : 8.5); }
 
       parts.push(`
         <g class="map-node" data-node-id="${esc(n.id)}" style="cursor:pointer;">
@@ -2058,7 +2088,8 @@
         // Compact pin inside zoom box; full labels live inside Southeast Metro Zoom Inset
         const isHcm = nk === 'hồ chí minh';
         drawNode(node, node.px, node.py, {
-          small: true,
+          small: !isFullNetwork,
+          compact: isFullNetwork,
           hideLabel: !isHcm,
           hideMerger: true,
           lx: node.px + 28,
@@ -2066,6 +2097,30 @@
           anchor: 'start',
           labelText: 'TP.HCM',
           fontSize: 9.5,
+        });
+        return;
+      }
+
+      if (isFullNetwork) {
+        const isOriginOrDest = isDijkstra && (
+          (s4.from_depot && normKey(s4.from_depot) === nk) ||
+          (s4.to_depot && normKey(s4.to_depot) === nk)
+        );
+        const showLabel = majorHubLabels.has(nk) || isOriginOrDest;
+        let lx = node.px + 8, ly = node.py + 3, anchor = 'start', labelText = node.name;
+        if (nk === 'hà nội' || nk === 'lào cai' || nk === 'cần thơ' || nk === 'cà mau' || nk === 'đắk lắk') {
+          lx = node.px - 8;
+          anchor = 'end';
+        }
+        drawNode(node, node.px, node.py, {
+          compact: true,
+          hideLabel: !showLabel,
+          hideMerger: true,
+          lx,
+          ly,
+          anchor,
+          labelText,
+          fontSize: 8.8,
         });
         return;
       }

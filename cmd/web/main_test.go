@@ -216,6 +216,42 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 	}
 }
 
+func TestGraphFullVietnamDataset(t *testing.T) {
+	srv, err := NewServer("../../data-vn", "../../examples/worked-examples.json")
+	if err != nil {
+		t.Fatalf("NewServer(data-vn) failed: %v", err)
+	}
+	handler := srv.routes()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/graph", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/graph status=%d", rec.Code)
+	}
+	var graph GraphResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &graph); err != nil {
+		t.Fatalf("unmarshal graph: %v", err)
+	}
+	if len(graph.Nodes) != 63 {
+		t.Fatalf("expected 63 province nodes in data-vn, got %d", len(graph.Nodes))
+	}
+	if len(graph.Edges) < 120 {
+		t.Fatalf("expected >= 120 road edges in data-vn, got %d", len(graph.Edges))
+	}
+	for _, n := range graph.Nodes {
+		if !n.Connected {
+			t.Errorf("node %s expected Connected=true in data-vn", n.Name)
+		}
+		if n.Lat < 8.0 || n.Lat > 23.5 || n.Lon < 102.0 || n.Lon > 110.0 {
+			t.Errorf("node %s has out-of-bounds Vietnam coordinates: lat=%.2f lon=%.2f", n.Name, n.Lat, n.Lon)
+		}
+		if n.ID == "an giang" && n.IsIslandNote != "" {
+			t.Errorf("connected mainland An Giang should not carry island note, got %q", n.IsIslandNote)
+		}
+	}
+}
+
 func TestParseAddressEndpoint_DisabledAndEnabled(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("GOOGLE_API_KEY", "")

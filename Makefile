@@ -15,6 +15,9 @@ build-loadgen: ## Build 1M-order load generator
 web: ## Start Presentation Web UI (PORT=8080 DATA=./data)
 	go run ./cmd/web -port $(PORT) -data $(DATA)
 
+web-vn: ## Start Presentation Web UI with full 63-province Vietnam dataset
+	go run ./cmd/web -port $(PORT) -data ./data-vn
+
 test: ## Run all Go tests without cache
 	go test -count=1 ./...
 

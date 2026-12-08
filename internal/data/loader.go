@@ -78,10 +78,19 @@ type NewAddr struct {
 	Ward     string // canonical new ward
 }
 
-// RoadGraph holds the adjacency list for shortest path
+// RoadGraph holds the adjacency list and precomputed all-pairs shortest paths.
 type RoadGraph struct {
 	Adj   map[string][]Edge // normalized province → edges
-	Cache map[string]int    // "a|b" (sorted) → distance, -1 = no route
+	Cache map[string]int    // legacy lazy cache (used only if Precompute() was not called)
+
+	// Precomputed Floyd-Warshall APSP matrices (read-only after Precompute)
+	apspReady bool
+	apspN     int
+	nodeIndex map[string]int // normalized depot → [0..n-1]
+	nodeNames []string       // [0..n-1] → normalized depot
+	apspDist  []int          // flat n*n shortest distances (-1 = unreachable)
+	apspNext  []int          // flat n*n next-hop vertex index (-1 = unreachable/self)
+	apspHopKM []int          // flat n*n direct min edge distance for O(1) hop km lookup
 }
 
 type Edge struct {
@@ -356,5 +365,6 @@ func loadRoads(dir string, ds *DataStore) error {
 		ds.RawRoads = append(ds.RawRoads, RawRoadEdge{From: r.From, To: r.To, KM: r.KM})
 	}
 
+	ds.Roads.Precompute()
 	return nil
 }
