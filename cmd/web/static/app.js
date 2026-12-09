@@ -52,13 +52,13 @@
       action: 'openMessyDrawer',
     },
     {
-      title: '8. 1M Benchmark (5.10s) & 20M Scale',
-      cue: 'Run 50k–100k orders live on the exact CLI hot path (196k ops/s via 64-day dayBlock), then walk through the 20M Kafka hub-partition design.',
+      title: '8. 1M Orders Live Demo (SSE + Nyan Cat)',
+      cue: 'Launch 1,000,000 synthetic JSONL orders live on the exact untouched Go CLI hot path (~5s · 196k ops/s) and watch real-time SSE progress stream across the 64-day dayBlock engine.',
       page: 'scale',
     },
     {
-      title: '9. Trade-Offs, Working with AI & TDD',
-      cue: 'Highlight ADR trade-offs, Gemini Flash subagents, 2 real AI bugs caught (Xã prefix & firstAvailable), Red→Green→Refactor commits, and live-change seams.',
+      title: '9. Architecture (1M & 20M/Day), Trade-Offs & AI',
+      cue: 'Switch between the Single-Node (1M) whiteboard and 20M/Day Kafka hub-partition blueprint (ADR-15), then open any clickable ADR deep-dive modal (EN / VN).',
       page: 'design',
     },
   ];
@@ -106,8 +106,14 @@
     debounceTimer: null,
     presenterOpen: false,
     presenterIdx: 0,
+    adrModalOpen: false,
+    adrModalIdx: 0,
+    adrLang: 'en',
     lastMessyParse: null,
     messyOrderSeq: 1,
+    benchEventSource: null,
+    benchRunning: false,
+    archView: 'single',
   };
 
   const $ = (id) => document.getElementById(id);
@@ -515,9 +521,25 @@
     // Keyboard shortcuts 1-5, P (Presenter Mode), and [/] or arrows for crisp live presentation switching
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (state.adrModalOpen) {
+          closeAdrModal();
+          return;
+        }
         closeOrderDrawer();
         closeMessyDrawer();
         return;
+      }
+      if (state.adrModalOpen) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          openAdrModalByIndex((state.adrModalIdx + 1) % ADR_DEEP_DIVES.length);
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          openAdrModalByIndex((state.adrModalIdx - 1 + ADR_DEEP_DIVES.length) % ADR_DEEP_DIVES.length);
+          return;
+        }
       }
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -745,8 +767,63 @@
       });
     });
 
-    // Page 4: Live Benchmark Runner
-    $('btnRunBenchmark').addEventListener('click', runLiveBenchmark);
+    // Page 4: 1M Live Demo Runner (SSE + Nyan Cat)
+    $('btnRunBenchmark')?.addEventListener('click', runLiveBenchmark);
+    $('btnCancelBenchmark')?.addEventListener('click', cancelLiveBenchmark);
+    $('chkNyanMode')?.addEventListener('change', (e) => {
+      const wrap = $('nyanProgressWrap');
+      if (wrap) wrap.classList.toggle('classic-mode', !e.target.checked);
+    });
+    $('selBenchCount')?.addEventListener('change', () => {
+      if (state.benchRunning) return;
+      const count = Number($('selBenchCount').value) || 1000000;
+      const runBtn = $('btnRunBenchmark');
+      if (runBtn) {
+        const label = count === 1000000 ? 'Run 1M Live Demo' : `Run ${fmtNum(count)} Demo`;
+        runBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg> ${label}`;
+      }
+      resetNyanIdle(count);
+    });
+
+    // Page 5: Architecture Blueprint Switcher (Single-Node 1M vs 20M Distributed)
+    document.querySelectorAll('[data-arch-view]').forEach((btn) => {
+      btn.addEventListener('click', () => switchArchBlueprint(btn.dataset.archView));
+    });
+
+    // Page 5: Clickable Key Design Deep-Dive Modal (EN / VN)
+    try {
+      const savedLang = localStorage.getItem('mdw-adr-lang');
+      if (savedLang === 'en' || savedLang === 'vn') state.adrLang = savedLang;
+    } catch (_) {}
+
+    document.querySelectorAll('.adr-clickable').forEach((card) => {
+      const trigger = () => openAdrModalByKey(card.dataset.adrKey);
+      card.addEventListener('click', trigger);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          trigger();
+        }
+      });
+    });
+
+    $('btnCloseAdrModal')?.addEventListener('click', closeAdrModal);
+    $('adrModalBackdrop')?.addEventListener('click', (e) => {
+      if (e.target === $('adrModalBackdrop')) closeAdrModal();
+    });
+    $('btnAdrPrev')?.addEventListener('click', () => {
+      openAdrModalByIndex((state.adrModalIdx - 1 + ADR_DEEP_DIVES.length) % ADR_DEEP_DIVES.length);
+    });
+    $('btnAdrNext')?.addEventListener('click', () => {
+      openAdrModalByIndex((state.adrModalIdx + 1) % ADR_DEEP_DIVES.length);
+    });
+    document.querySelectorAll('[data-adr-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.adrLang = btn.dataset.adrLang === 'vn' ? 'vn' : 'en';
+        try { localStorage.setItem('mdw-adr-lang', state.adrLang); } catch (_) {}
+        renderAdrModal();
+      });
+    });
   }
 
   // --- Form & Sandbox Helpers ---
@@ -2271,48 +2348,242 @@
     el.innerHTML = html;
   }
 
-  // --- Page 4: Live Go Hot-Path Benchmark ---
-  async function runLiveBenchmark() {
-    const btn = $('btnRunBenchmark');
+  // --- Page 4: 1M Orders Live Demo (SSE + Nyan Cat Progress Bar) ---
+  function setNyanTrackPct(pct) {
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    const track = $('nyanTrack');
+    if (track) {
+      track.style.setProperty('--bench-pct', `${clamped.toFixed(2)}%`);
+      track.style.setProperty('--bench-ratio', (clamped / 100).toFixed(4));
+      track.setAttribute('aria-valuenow', String(Math.round(clamped)));
+    }
+  }
+
+  function resetNyanIdle(count) {
+    const wrap = $('nyanProgressWrap');
+    if (wrap) {
+      wrap.classList.remove('is-running', 'is-done');
+    }
+    setNyanTrackPct(0);
+    const badge = $('benchPhaseBadge');
+    if (badge) {
+      badge.className = 'badge badge-cyan';
+      badge.textContent = 'READY';
+    }
+    const txt = $('benchProgressText');
+    if (txt) txt.textContent = `0 / ${fmtNum(count)} orders · 0.0%`;
+    const rate = $('benchLiveRate');
+    if (rate) rate.textContent = '— ops/s';
+    const tm = $('benchLiveTime');
+    if (tm) tm.textContent = '0.00 s';
+  }
+
+  function renderBenchResultCards(res) {
     const out = $('liveBenchResult');
-    const count = Number($('selBenchCount').value) || 50000;
+    if (!out) return;
+    const wallTimeStr = res.elapsed_ms >= 1000
+      ? `${(res.elapsed_ms / 1000).toFixed(2)} s`
+      : `${res.elapsed_ms.toFixed(1)} ms`;
+    const genStr = res.gen_ms != null
+      ? ` · gen ${(res.gen_ms / 1000).toFixed(2)}s`
+      : '';
 
-    btn.disabled = true;
+    out.classList.remove('hidden');
+    out.innerHTML = `
+      <div class="kv-item">
+        <div class="kv-k">Engine Wall Time</div>
+        <div class="kv-v accent-emerald">${wallTimeStr}</div>
+      </div>
+      <div class="kv-item">
+        <div class="kv-k">Live Throughput</div>
+        <div class="kv-v accent-cyan">${fmtNum(Math.round(res.orders_per_sec))} ops/s</div>
+      </div>
+      <div class="kv-item">
+        <div class="kv-k">Avg Latency</div>
+        <div class="kv-v accent-amber">${res.us_per_order.toFixed(2)} µs/order</div>
+      </div>
+      <div class="kv-item">
+        <div class="kv-k">Outcomes (${fmtNum(res.count)}${genStr})</div>
+        <div class="kv-v">${fmtNum(res.quoted)} Q · ${fmtNum(res.rejected)} R · ${fmtNum(res.duplicates)} D</div>
+      </div>
+    `;
+  }
+
+  function finishBenchmarkUI(origBtnHtml) {
+    state.benchRunning = false;
+    if (state.benchEventSource) {
+      state.benchEventSource.close();
+      state.benchEventSource = null;
+    }
+    const btn = $('btnRunBenchmark');
+    const sel = $('selBenchCount');
+    const cancelBtn = $('btnCancelBenchmark');
+    if (btn) {
+      btn.disabled = false;
+      if (origBtnHtml) btn.innerHTML = origBtnHtml;
+    }
+    if (sel) sel.disabled = false;
+    if (cancelBtn) cancelBtn.classList.add('hidden');
+    $('nyanProgressWrap')?.classList.remove('is-running');
+  }
+
+  function cancelLiveBenchmark() {
+    if (!state.benchRunning) return;
+    const count = Number($('selBenchCount')?.value) || 1000000;
+    const label = count === 1000000 ? 'Run 1M Live Demo' : `Run ${fmtNum(count)} Demo`;
+    const origHtml = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg> ${label}`;
+    finishBenchmarkUI(origHtml);
+    const badge = $('benchPhaseBadge');
+    if (badge) {
+      badge.className = 'badge badge-amber';
+      badge.textContent = 'CANCELLED';
+    }
+  }
+
+  async function runLiveBenchmark() {
+    if (state.benchRunning) return;
+    const btn = $('btnRunBenchmark');
+    const sel = $('selBenchCount');
+    const cancelBtn = $('btnCancelBenchmark');
+    const wrap = $('nyanProgressWrap');
+    const badge = $('benchPhaseBadge');
+    const txt = $('benchProgressText');
+    const rate = $('benchLiveRate');
+    const tm = $('benchLiveTime');
+    const out = $('liveBenchResult');
+    const count = Number(sel?.value) || 1000000;
+
+    state.benchRunning = true;
     const origHtml = btn.innerHTML;
-    btn.textContent = `Running ${fmtNum(count)} orders…`;
+    btn.disabled = true;
+    if (sel) sel.disabled = true;
+    if (cancelBtn) cancelBtn.classList.remove('hidden');
+    btn.textContent = `Streaming ${fmtNum(count)}…`;
+    if (out) out.classList.add('hidden');
 
+    if (wrap) {
+      wrap.classList.toggle('classic-mode', !$('chkNyanMode')?.checked);
+      wrap.classList.remove('is-done');
+      wrap.classList.add('is-running');
+    }
+    setNyanTrackPct(2);
+    if (badge) {
+      badge.className = 'badge badge-amber';
+      badge.textContent = 'GENERATING';
+    }
+    if (txt) txt.textContent = `Generating ${fmtNum(count)} synthetic JSONL orders…`;
+    if (rate) rate.textContent = 'preparing…';
+    if (tm) tm.textContent = '0.00 s';
+
+    // Prefer SSE live streaming for smooth real-time Nyan Cat progress
+    if (typeof window.EventSource === 'function') {
+      const es = new EventSource(`/api/benchmark-stream?count=${encodeURIComponent(count)}`);
+      state.benchEventSource = es;
+
+      es.onmessage = (evt) => {
+        if (!state.benchRunning) return;
+        let ev;
+        try {
+          ev = JSON.parse(evt.data);
+        } catch (_) {
+          return;
+        }
+
+        if (ev.phase === 'generating') {
+          if (badge) {
+            badge.className = 'badge badge-amber';
+            badge.textContent = 'GENERATING';
+          }
+          const genPct = ev.count > 0 ? Math.min(4, (ev.processed / ev.count) * 4) : 1;
+          setNyanTrackPct(Math.max(2, genPct));
+          if (txt) {
+            txt.textContent = ev.processed > 0
+              ? `Generating JSONL payloads: ${fmtNum(ev.processed)} / ${fmtNum(ev.count)}…`
+              : `Generating ${fmtNum(ev.count)} synthetic JSONL payloads…`;
+          }
+          if (tm && ev.gen_ms != null) tm.textContent = `${(ev.gen_ms / 1000).toFixed(2)} s gen`;
+          return;
+        }
+
+        if (ev.phase === 'running') {
+          if (badge) {
+            badge.className = 'badge badge-cyan';
+            badge.textContent = 'RUNNING ENGINE';
+          }
+          setNyanTrackPct(ev.pct);
+          if (txt) txt.textContent = `${fmtNum(ev.processed)} / ${fmtNum(ev.count)} orders · ${ev.pct.toFixed(1)}%`;
+          if (rate) rate.textContent = `${fmtNum(Math.round(ev.orders_per_sec))} ops/s`;
+          if (tm) tm.textContent = `${(ev.elapsed_ms / 1000).toFixed(2)} s`;
+          return;
+        }
+
+        if (ev.phase === 'done') {
+          setNyanTrackPct(100);
+          if (wrap) wrap.classList.add('is-done');
+          if (badge) {
+            badge.className = 'badge badge-emerald';
+            badge.textContent = 'COMPLETE ✓';
+          }
+          if (txt) txt.textContent = `${fmtNum(ev.processed)} / ${fmtNum(ev.count)} orders · 100.0%`;
+          if (rate) rate.textContent = `${fmtNum(Math.round(ev.orders_per_sec))} ops/s`;
+          if (tm) tm.textContent = `${(ev.elapsed_ms / 1000).toFixed(2)} s`;
+          renderBenchResultCards(ev);
+          finishBenchmarkUI(origHtml);
+        }
+      };
+
+      es.onerror = () => {
+        if (!state.benchRunning) return;
+        finishBenchmarkUI(origHtml);
+        if (badge) {
+          badge.className = 'badge badge-rose';
+          badge.textContent = 'STREAM ERROR';
+        }
+        if (out) {
+          out.classList.remove('hidden');
+          out.innerHTML = `<div class="accent-rose">SSE benchmark stream interrupted. Try again.</div>`;
+        }
+      };
+      return;
+    }
+
+    // Fallback to classic POST /api/benchmark if EventSource is unavailable
     try {
       const res = await apiFetch('/api/benchmark', {
         method: 'POST',
         body: JSON.stringify({ count }),
       });
-
-      out.classList.remove('hidden');
-      out.innerHTML = `
-        <div class="kv-item">
-          <div class="kv-k">Engine Wall Time</div>
-          <div class="kv-v accent-emerald">${res.elapsed_ms.toFixed(1)} ms</div>
-        </div>
-        <div class="kv-item">
-          <div class="kv-k">Live Throughput</div>
-          <div class="kv-v accent-cyan">${fmtNum(Math.round(res.orders_per_sec))} ops/s</div>
-        </div>
-        <div class="kv-item">
-          <div class="kv-k">Avg Latency</div>
-          <div class="kv-v accent-amber">${res.us_per_order.toFixed(2)} µs/order</div>
-        </div>
-        <div class="kv-item">
-          <div class="kv-k">Outcomes (${fmtNum(res.count)})</div>
-          <div class="kv-v">${fmtNum(res.quoted)} Q · ${fmtNum(res.rejected)} R · ${fmtNum(res.duplicates)} D</div>
-        </div>
-      `;
+      setNyanTrackPct(100);
+      if (wrap) wrap.classList.add('is-done');
+      if (badge) {
+        badge.className = 'badge badge-emerald';
+        badge.textContent = 'COMPLETE ✓';
+      }
+      if (txt) txt.textContent = `${fmtNum(res.count)} / ${fmtNum(res.count)} orders · 100.0%`;
+      if (rate) rate.textContent = `${fmtNum(Math.round(res.orders_per_sec))} ops/s`;
+      if (tm) tm.textContent = `${(res.elapsed_ms / 1000).toFixed(2)} s`;
+      renderBenchResultCards(res);
     } catch (err) {
-      out.classList.remove('hidden');
-      out.innerHTML = `<div class="accent-rose">Benchmark failed: ${esc(err.message)}</div>`;
+      if (out) {
+        out.classList.remove('hidden');
+        out.innerHTML = `<div class="accent-rose">Benchmark failed: ${esc(err.message)}</div>`;
+      }
     } finally {
-      btn.disabled = false;
-      btn.innerHTML = origHtml;
+      finishBenchmarkUI(origHtml);
     }
+  }
+
+  // --- Page 5: Architecture Blueprint Switcher (Single-Node 1M vs 20M Distributed) ---
+  function switchArchBlueprint(view) {
+    const target = view === '20m' ? '20m' : 'single';
+    state.archView = target;
+    document.querySelectorAll('[data-arch-view]').forEach((btn) => {
+      const isActive = btn.dataset.archView === target;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    $('systemDesignDiagram')?.classList.toggle('hidden', target !== 'single');
+    $('scale20mSection')?.classList.toggle('hidden', target !== '20m');
   }
 
   // --- Messy Address (Gemini LLM) Parser ---
@@ -2412,6 +2683,579 @@
     $('presetDesc').textContent = `Parsed messy text via ${res.provider === 'vertex_ai' ? 'Vertex AI' : 'Google AI'} (${res.model}) → ${res.from.province} → ${res.to.province}`;
     closeMessyDrawer();
     switchPage('pipeline');
+  }
+
+  // --- Key Design Bilingual Deep-Dive Modal (EN / VN + Diagrams) ---
+  const ADR_DEEP_DIVES = [
+    {
+      key: 'adr-01-03',
+      badge: 'ADR-01 & 03',
+      badgeCls: 'badge-cyan',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 186" role="img" aria-label="Sequential Conveyor vs Goroutine Pool Diagram">
+          <defs>
+            <marker id="aCyan1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--cyan)"/></marker>
+            <marker id="aEm1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--emerald)"/></marker>
+          </defs>
+          <rect x="8" y="8" width="764" height="82" rx="10" fill="var(--emerald-bg)" stroke="var(--emerald-border)" stroke-width="1.3"/>
+          <text x="24" y="29" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">${lang === 'vn' ? '✓ CHỌN: LUỒNG TUẦN TỰ 1 CORE (ZERO LOCK · 1.89 µs/ĐƠN · 196K OPS/S)' : '✓ CHOSEN: SINGLE-CORE SEQUENTIAL CONVEYOR (ZERO LOCKS · 1.89 µs/ORDER · 196K OPS/S)'}</text>
+          <rect x="24" y="42" width="110" height="34" rx="6" fill="var(--bg-card)" stroke="var(--emerald-border)"/>
+          <text x="79" y="63" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="600" font-family="JetBrains Mono">bufio 1MB</text>
+          <line x1="134" y1="59" x2="162" y2="59" stroke="var(--emerald)" stroke-width="2" marker-end="url(#aEm1)"/>
+          <rect x="164" y="42" width="130" height="34" rx="6" fill="var(--bg-card)" stroke="var(--cyan-border)"/>
+          <text x="229" y="63" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="600" font-family="JetBrains Mono">Validate/Resolve</text>
+          <line x1="294" y1="59" x2="322" y2="59" stroke="var(--cyan)" stroke-width="2" marker-end="url(#aCyan1)"/>
+          <rect x="324" y="42" width="125" height="34" rx="6" fill="var(--bg-card)" stroke="var(--cyan-border)"/>
+          <text x="386" y="63" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="600" font-family="JetBrains Mono">Route + Price</text>
+          <line x1="449" y1="59" x2="477" y2="59" stroke="var(--cyan)" stroke-width="2" marker-end="url(#aCyan1)"/>
+          <rect x="479" y="42" width="130" height="34" rx="6" fill="var(--bg-card)" stroke="var(--amber-border)"/>
+          <text x="544" y="63" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="600" font-family="JetBrains Mono">FIFO Dispatch</text>
+          <line x1="609" y1="59" x2="637" y2="59" stroke="var(--emerald)" stroke-width="2" marker-end="url(#aEm1)"/>
+          <rect x="639" y="42" width="116" height="34" rx="6" fill="var(--bg-card)" stroke="var(--emerald-border)"/>
+          <text x="697" y="63" text-anchor="middle" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">STDOUT 256KB</text>
+
+          <rect x="8" y="104" width="764" height="72" rx="10" fill="var(--rose-bg)" stroke="var(--rose-border)" stroke-width="1.2" stroke-dasharray="5 4"/>
+          <text x="24" y="126" fill="var(--rose)" font-size="11" font-weight="700" font-family="JetBrains Mono">${lang === 'vn' ? '✕ BỎ QUA: GOROUTINE POOL TRONG CLI' : '✕ SKIPPED: GOROUTINE WORKER POOL IN CLI'}</text>
+          <text x="24" y="148" fill="var(--text-secondary)" font-size="12" font-family="Inter">${lang === 'vn' ? 'Phải đồng bộ FIFO cho sức chứa kho (AC-05) & thứ tự xuất stdout + chi phí channel/mutex (~1–2 µs) lớn hơn chính thời gian tính 1 đơn hàng!' : 'Must preserve strict FIFO hub booking (AC-05) + stdout line order; mutex/channel coordination costs more than the 1.89 µs order computation itself!'}</text>
+        </svg>
+      `,
+      en: {
+        title: 'Go Sequential Streaming CLI',
+        subtitle: 'Why boring single-threaded Go beats goroutine pools for a 1M-order FIFO stream',
+        problem: 'The AC-09 scale requirement demands processing 1,000,000 JSONL orders in under 60 seconds while preserving strict arrival order for hub capacity (AC-05) and exact line-by-line stdout ordering.',
+        how: [
+          'Streams stdin through a <code>1 MB bufio.Scanner</code> into a lock-free sequential pipeline and flushes via a <code>256 KB bufio.Writer</code>.',
+          'All reference catalogs load once at boot; every order runs in <code>1.89 µs</code> (938 B, 19 allocs) with zero mutex contention.',
+          'At <strong>196k orders/sec</strong>, 1M orders finish in <strong>5.10s</strong> (nearly 12× under the 60s target) using a single CPU core.'
+        ],
+        tradeoff: 'We deliberately skipped Python (too slow for 1M), Rust (higher friction during a 10-minute live rule edit), and CLI goroutines (synchronizing FIFO hub state costs more than computing an order). When scaling to 20M/day across machines, we partition Kafka by origin hub instead.',
+        soundbite: '“When each order takes 1.89 microseconds, a single lock-free conveyor belt beats a goroutine pool — and gives us zero race conditions plus effortless 10-minute live edits.”',
+      },
+      vn: {
+        title: 'CLI Go Xử Lý Tuần Tự Dạng Stream',
+        subtitle: 'Vì sao luồng đơn (single-threaded) trong Go nhanh và gọn hơn goroutine pool cho 1 triệu đơn FIFO',
+        problem: 'Yêu cầu AC-09 đòi xử lý 1.000.000 đơn JSONL dưới 60 giây, đồng thời phải giữ đúng thứ tự đến (FIFO) khi trừ sức chứa kho (AC-05) và in ra stdout đúng thứ tự từng dòng.',
+        how: [
+          'Đọc stdin bằng <code>bufio.Scanner 1MB</code>, chạy thẳng qua pipeline không cần mutex, và ghi đệm qua <code>bufio.Writer 256KB</code>.',
+          'Toàn bộ dữ liệu tham chiếu nạp 1 lần lúc khởi động; mỗi đơn chỉ tốn <code>1,89 µs</code> (938 B, 19 lần cấp phát bộ nhớ).',
+          'Đạt tốc độ <strong>196.000 đơn/giây</strong> — hoàn thành 1 triệu đơn trong <strong>5,10 giây</strong> (nhanh gấp gần 12 lần mục tiêu 60s) chỉ trên 1 nhân CPU.'
+        ],
+        tradeoff: 'Cố ý không dùng Python (khó đạt 1M dưới 60s), không dùng Rust (dễ vướng borrow-checker khi sửa luật nóng trong 10 phút), và không dùng goroutine pool trong CLI vì chi phí khóa/đồng bộ thứ tự còn đắt hơn thời gian tính 1 đơn. Khi mở rộng lên 20 triệu đơn/ngày nhiều máy, ta chia partition Kafka theo hub.',
+        soundbite: '“Khi mỗi đơn chỉ mất 1,89 micro-giây, một băng chuyền tuần tự không lock chạy nhanh hơn goroutine pool — vừa không sợ race condition, vừa sửa luật cực nhanh trong bài thi 10 phút.”',
+      },
+    },
+    {
+      key: 'adr-11',
+      badge: 'ADR-11',
+      badgeCls: 'badge-emerald',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 202" role="img" aria-label="64-Day Bitmask dayBlock Calendar Diagram">
+          <defs>
+            <marker id="aJump" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--emerald)"/></marker>
+          </defs>
+          <!-- Block 0: Full 64 days -->
+          <rect x="18" y="48" width="236" height="96" rx="10" fill="var(--rose-bg)" stroke="var(--rose-border)" stroke-width="1.4"/>
+          <text x="32" y="70" fill="var(--rose)" font-size="11" font-weight="700" font-family="JetBrains Mono">Block #0 (Days 0..63)</text>
+          <text x="32" y="90" fill="var(--text-primary)" font-size="11" font-family="JetBrains Mono">touched = 0xFFFF...FFFF</text>
+          <text x="32" y="108" fill="var(--text-primary)" font-size="11" font-family="JetBrains Mono">maxRem  = 4,000 g &lt; 15,000 g</text>
+          <text x="32" y="128" fill="var(--rose)" font-size="10.5" font-weight="600" font-family="Inter">${lang === 'vn' ? 'Cả 64 ngày đều không đủ chỗ!' : 'All 64 days too small — safe skip!'}</text>
+
+          <!-- O(1) Leap Arc -->
+          <path d="M 136 48 Q 275 2 396 46" fill="none" stroke="var(--emerald)" stroke-width="2.4" marker-end="url(#aJump)"/>
+          <rect x="190" y="10" width="176" height="22" rx="11" fill="var(--bg-card)" stroke="var(--emerald-border)"/>
+          <text x="278" y="24.5" text-anchor="middle" fill="var(--emerald)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">O(1) Leap +64 days</text>
+
+          <!-- Merger Day Clamp Barrier -->
+          <line x1="286" y1="54" x2="286" y2="156" stroke="var(--amber)" stroke-width="2" stroke-dasharray="5 4"/>
+          <rect x="242" y="160" width="122" height="24" rx="6" fill="var(--amber-bg)" stroke="var(--amber-border)"/>
+          <text x="303" y="176" text-anchor="middle" fill="var(--amber)" font-size="10" font-weight="700" font-family="JetBrains Mono">2025-07-01 Clamp</text>
+
+          <!-- Block 1: Has Open Slot -->
+          <rect x="330" y="48" width="218" height="96" rx="10" fill="var(--emerald-bg)" stroke="var(--emerald-border)" stroke-width="1.4"/>
+          <text x="344" y="70" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">Block #1 (Days 64..127)</text>
+          <text x="344" y="90" fill="var(--text-primary)" font-size="11" font-family="JetBrains Mono">maxRem = 150,000 g ✓</text>
+          <text x="344" y="108" fill="var(--text-secondary)" font-size="11" font-family="Inter">${lang === 'vn' ? 'Tìm ngày đầu tiên ≥ 15kg' : 'Scan inside block → Book slot'}</text>
+          <text x="344" y="128" fill="var(--emerald)" font-size="10.5" font-weight="600" font-family="Inter">${lang === 'vn' ? 'Giữ nguyên ô trống lẻ (backfill)' : 'Zero false skips on partial fills'}</text>
+
+          <!-- Speed Comparison Card -->
+          <rect x="572" y="48" width="192" height="96" rx="10" fill="var(--bg-card)" stroke="var(--cyan-border)" stroke-width="1.3"/>
+          <text x="586" y="70" fill="var(--cyan)" font-size="11" font-weight="700" font-family="JetBrains Mono">BENCHMARK IMPACT</text>
+          <text x="586" y="92" fill="var(--rose)" font-size="11" font-family="JetBrains Mono">Naive O(N²):  ~70s</text>
+          <text x="586" y="111" fill="var(--amber)" font-size="11" font-family="JetBrains Mono">firstAvail:   5.50s (bug)</text>
+          <text x="586" y="130" fill="var(--emerald)" font-size="11.5" font-weight="700" font-family="JetBrains Mono">dayBlock:     5.10s ✓</text>
+        </svg>
+      `,
+      en: {
+        title: '64-Day Bitmask dayBlock Calendar',
+        subtitle: 'Exact O(1) 64-day fast-forward that fixes partial-fill bugs and hits 196k ops/s',
+        problem: 'Under 1M-order load (AC-09), hubs saturate for thousands of days. Naive day-by-day scanning is O(N·K), while a single global <code>firstAvailable</code> pointer has a subtle bug: if heavy 30 kg parcels spill past Day 1 (20 kg left) and fill Day 2 to 0, a global pointer jumps over Day 1 and strands later 10 kg parcels on Day 3!',
+        how: [
+          'Partitions every hub calendar into 64-day blocks: <code>rem [64]int</code>, a <code>touched uint64</code> bitmask, and exact <code>maxRem int</code>.',
+          'Skips an entire 64-day block in 1 check <strong>only when</strong> <code>touched == ^uint64(0)</code> (all 64 days initialized) <strong>AND</strong> <code>maxRem &lt; chargeableG</code>.',
+          'For motorbike hubs, jumps clamp cleanly at <code>MergerDate (2025-07-01)</code> so pre-merger Bình Dương spillover always switches to the merged HCM hub.'
+        ],
+        tradeoff: 'Costs ~528 bytes per touched 64-day block in exchange for mathematically sound skipping, exact partial-slot backfilling, out-of-order date safety, and a faster 5.10s 1M-order runtime (beating the buggy shortcut by 0.40s!).',
+        soundbite: '“We caught a real partial-fill bug in our first fast-forward pointer during AC audit, then replaced it with a 64-day bitmask block index that is both 100% exact and 0.40 seconds faster at 1M scale.”',
+      },
+      vn: {
+        title: 'Lịch Kho Theo Khối 64 Ngày (dayBlock Bitmask)',
+        subtitle: 'Nhảy cóc O(1) chính xác tuyệt đối, triệt tiêu lỗi bỏ sót ngày trống lẻ và đạt 196k đơn/giây',
+        problem: 'Khi chạy 1 triệu đơn (AC-09), các kho bị đầy hàng nghìn ngày liên tiếp. Quét từng ngày bị O(N·K) rất chậm; còn dùng con trỏ toàn cục <code>firstAvailable</code> dính lỗi tinh vi: nếu Ngày 1 còn lẻ 20kg, các đơn nặng 30kg tràn sang lấp đầy Ngày 2 (0kg) làm con trỏ nhảy vượt qua Ngày 1 — khiến đơn nhẹ 10kg đến sau bị đẩy oan sang Ngày 3!',
+        how: [
+          'Chia lịch của mỗi kho thành từng khối 64 ngày gồm: <code>rem [64]int</code> (sức chứa còn lại), bitmask <code>touched uint64</code> (đánh dấu ngày đã khởi tạo), và <code>maxRem int</code> (sức chứa lớn nhất trong khối).',
+          'Chỉ nhảy qua cả khối 64 ngày trong 1 lệnh kiểm tra khi <strong>đồng thời thỏa mãn</strong>: <code>touched == ^uint64(0)</code> (cả 64 ngày đã chạm tới) <strong>VÀ</strong> <code>maxRem &lt; chargeableG</code>.',
+          'Với hub xe máy, bước nhảy luôn chặn lại tại mốc <code>2025-07-01</code> (Merger Day) để đơn tràn từ Bình Dương chuyển sang hub TP.HCM mới đúng luật.'
+        ],
+        tradeoff: 'Chỉ tốn ~528 byte cho mỗi khối 64 ngày có phát sinh đơn, đổi lại không bao giờ bỏ sót chỗ trống lẻ (backfill), chịu được đơn gửi lệch ngày, và rút thời gian 1M đơn từ 5,50s xuống còn 5,10s.',
+        soundbite: '“Khi audit các AC, chúng tôi phát hiện lỗi bỏ sót chỗ trống lẻ ở con trỏ firstAvailable và thay bằng cấu trúc khối 64 ngày dùng bitmask — vừa chính xác 100%, vừa nhanh hơn 0,40 giây ở mốc 1 triệu đơn.”',
+      },
+    },
+    {
+      key: 'adr-04-05',
+      badge: 'ADR-04 & 05',
+      badgeCls: 'badge-amber',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 176" role="img" aria-label="Generic BoardLookup[T] Temporal Timeline">
+          <defs>
+            <marker id="aAmb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--amber)"/></marker>
+          </defs>
+          <line x1="36" y1="88" x2="744" y2="88" stroke="var(--border-strong)" stroke-width="3"/>
+          <!-- Timeline Nodes -->
+          <circle cx="90" cy="88" r="8" fill="var(--bg-card)" stroke="var(--cyan)" stroke-width="2.5"/>
+          <text x="90" y="114" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="700" font-family="JetBrains Mono">2025-06-28</text>
+          <text x="90" y="130" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-family="JetBrains Mono">P 21050 / D 19707</text>
+
+          <circle cx="245" cy="88" r="8" fill="var(--amber-bg)" stroke="var(--amber)" stroke-width="2.5"/>
+          <text x="245" y="114" text-anchor="middle" fill="var(--amber)" font-size="11" font-weight="700" font-family="JetBrains Mono">2025-07-01</text>
+          <text x="245" y="130" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-family="Inter">Merger Cap Board</text>
+
+          <circle cx="400" cy="88" r="9" fill="var(--emerald-bg)" stroke="var(--emerald)" stroke-width="2.5"/>
+          <text x="400" y="114" text-anchor="middle" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">2025-07-07</text>
+          <text x="400" y="130" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-family="JetBrains Mono">P 19906 / D 20480</text>
+
+          <circle cx="555" cy="88" r="8" fill="var(--bg-card)" stroke="var(--cyan)" stroke-width="2.5"/>
+          <text x="555" y="114" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="700" font-family="JetBrains Mono">2025-09-01</text>
+          <text x="555" y="130" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-family="Inter">Roads + Fuel Board</text>
+
+          <circle cx="695" cy="88" r="8" fill="var(--violet-bg)" stroke="var(--violet)" stroke-width="2.5"/>
+          <text x="695" y="114" text-anchor="middle" fill="var(--violet-text)" font-size="11" font-weight="700" font-family="JetBrains Mono">Today (Sync)</text>
+          <text x="695" y="130" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-family="JetBrains Mono">Live Petrolimex</text>
+
+          <!-- Query Callout -->
+          <rect x="292" y="14" width="224" height="32" rx="8" fill="var(--amber-bg)" stroke="var(--amber-border)"/>
+          <text x="404" y="34" text-anchor="middle" fill="var(--amber)" font-size="11" font-weight="700" font-family="JetBrains Mono">created_at = 2025-07-12</text>
+          <line x1="404" y1="46" x2="400" y2="75" stroke="var(--amber)" stroke-width="2" marker-end="url(#aAmb)"/>
+          <text x="404" y="160" text-anchor="middle" fill="var(--text-muted)" font-size="11" font-family="Inter">${lang === 'vn' ? 'sort.Search O(log B) → chọn bảng mới nhất có effective_from ≤ created_at (không phụ thuộc đồng hồ hệ thống)' : 'sort.Search O(log B) → latest board with effective_from ≤ created_at (100% deterministic historical replay)'}</text>
+        </svg>
+      `,
+      en: {
+        title: 'Generic BoardLookup[T] & Replay-Safe Core',
+        subtitle: 'One reusable time-versioned lookup for fuel, capacity, and any future dated policy',
+        problem: 'Fuel prices and hub capacities change over time, and historical orders must always replay with the exact board active on their <code>created_at</code> date — never today’s wall clock.',
+        how: [
+          'Implemented one generic Go struct <code>BoardLookup[T]</code> (<code>internal/data/board.go</code>) sorted ascending by <code>effective_from</code>.',
+          '<code>Lookup(orderDate)</code> runs <code>sort.Search</code> in O(log B) to find the rightmost board where <code>Date &lt;= orderDate</code> (returning <code>nil</code> → <code>NO_PRICE_BOARD</code> if earlier than all boards).',
+          'Both <code>FuelPrices</code> and <code>HubCapacity</code> share this single primitive; core pricing/dispatch never calls <code>time.Now()</code>.'
+        ],
+        tradeoff: 'Tiny O(log B) binary search per lookup (~20 ns) in exchange for zero duplicated date-lookup code, 100% deterministic replays, and instant extensibility: if judges ask for date-versioned fee tables in the live test, we just wrap <code>FeesConfig</code> in <code>BoardLookup[FeesConfig]</code>!',
+        soundbite: '“Our core engine is a pure time machine driven solely by created_at — and because BoardLookup[T] is generic, date-versioning any new rule during the live change test takes 5 lines.”',
+      },
+      vn: {
+        title: 'BoardLookup[T] Tổng Quát & Lõi Tái Lập Theo Thời Gian',
+        subtitle: 'Một cấu trúc tra cứu theo ngày hiệu lực dùng chung cho giá xăng, sức chứa kho và mọi bảng luật tương lai',
+        problem: 'Giá xăng và sức chứa kho thay đổi theo từng mốc thời gian; đơn hàng quá khứ (ví dụ tháng 6/2025) khi chạy lại vào năm 2026 vẫn phải ra đúng giá lịch sử theo <code>created_at</code>, tuyệt đối không phụ thuộc ngày hiện tại.',
+        how: [
+          'Thiết kế 1 kiểu generic Go duy nhất <code>BoardLookup[T]</code> lưu danh sách bảng đã sắp xếp theo <code>effective_from</code>.',
+          'Hàm <code>Lookup(orderDate)</code> dùng tìm kiếm nhị phân <code>sort.Search</code> O(log B) lấy bảng mới nhất có <code>Date &lt;= orderDate</code> (nếu trước bảng đầu tiên → trả <code>nil</code> → từ chối <code>NO_PRICE_BOARD</code>).',
+          'Cả <code>FuelPrices</code> lẫn <code>HubCapacity</code> dùng chung 1 hàm này; lõi tính giá & điều phối hoàn toàn không gọi <code>time.Now()</code>.'
+        ],
+        tradeoff: 'Chi phí tìm kiếm nhị phân cực nhỏ (~20 ns) nhưng loại bỏ hoàn toàn code lặp, đảm bảo tái lập lịch sử chính xác 100%, và nếu giám khảo yêu cầu đổi bảng cước theo ngày trong bài sửa luật 10 phút thì chỉ cần bọc <code>FeesConfig</code> bằng <code>BoardLookup[FeesConfig]</code>.',
+        soundbite: '“Lõi tính giá của chúng tôi giống như cỗ máy thời gian chạy thuần theo created_at — và nhờ BoardLookup[T] dùng generics, việc phiên-bản-hóa bất kỳ bảng giá nào chỉ tốn vài dòng code.”',
+      },
+    },
+    {
+      key: 'adr-07',
+      badge: 'ADR-07',
+      badgeCls: 'badge-cyan',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 186" role="img" aria-label="Lazy Dijkstra and Symmetric Pair Cache">
+          <defs>
+            <marker id="aCy7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--cyan)"/></marker>
+          </defs>
+          <!-- Graph side -->
+          <rect x="14" y="14" width="380" height="158" rx="10" fill="var(--bg-card)" stroke="var(--border)"/>
+          <text x="28" y="34" fill="var(--cyan)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">ORDER-0020 · DIJKSTRA MIN-HEAP</text>
+          <line x1="76" y1="74" x2="320" y2="74" stroke="var(--rose)" stroke-width="2" stroke-dasharray="5 4"/>
+          <rect x="150" y="54" width="96" height="18" rx="9" fill="var(--rose-bg)" stroke="var(--rose-border)"/>
+          <text x="198" y="66.5" text-anchor="middle" fill="var(--rose)" font-size="9.5" font-weight="700" font-family="JetBrains Mono">120km direct</text>
+
+          <line x1="76" y1="74" x2="198" y2="136" stroke="var(--cyan)" stroke-width="3"/>
+          <line x1="198" y1="136" x2="320" y2="74" stroke="var(--cyan)" stroke-width="3"/>
+          <rect x="94" y="102" width="46" height="18" rx="9" fill="var(--cyan-bg)" stroke="var(--cyan-border)"/>
+          <text x="117" y="114.5" text-anchor="middle" fill="var(--cyan)" font-size="9.5" font-weight="700" font-family="JetBrains Mono">85km</text>
+          <rect x="256" y="102" width="46" height="18" rx="9" fill="var(--cyan-bg)" stroke="var(--cyan-border)"/>
+          <text x="279" y="114.5" text-anchor="middle" fill="var(--cyan)" font-size="9.5" font-weight="700" font-family="JetBrains Mono">25km</text>
+
+          <circle cx="76" cy="74" r="10" fill="var(--emerald)"/><text x="76" y="100" text-anchor="middle" fill="var(--text-primary)" font-size="10.5" font-weight="600">Bình Phước</text>
+          <circle cx="198" cy="136" r="10" fill="var(--amber)"/><text x="198" y="160" text-anchor="middle" fill="var(--text-primary)" font-size="10.5" font-weight="600">Bình Dương</text>
+          <circle cx="320" cy="74" r="10" fill="var(--cyan)"/><text x="320" y="100" text-anchor="middle" fill="var(--text-primary)" font-size="10.5" font-weight="600">Đồng Nai</text>
+
+          <line x1="394" y1="93" x2="432" y2="93" stroke="var(--cyan)" stroke-width="2" marker-end="url(#aCy7)"/>
+
+          <!-- Symmetric Cache side -->
+          <rect x="436" y="14" width="330" height="158" rx="10" fill="var(--cyan-bg)" stroke="var(--cyan-border)"/>
+          <text x="454" y="38" fill="var(--cyan)" font-size="11" font-weight="700" font-family="JetBrains Mono">SYMMETRIC CACHE · key = min|max</text>
+          <rect x="454" y="52" width="294" height="34" rx="6" fill="var(--bg-card)" stroke="var(--cyan-border)"/>
+          <text x="601" y="73" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="700" font-family="JetBrains Mono">"bình phước|đồng nai" → 110 km</text>
+          <text x="454" y="108" fill="var(--emerald)" font-size="11.5" font-weight="600" font-family="Inter">✓ A → B: ${lang === 'vn' ? 'Tính 1 lần bằng Dijkstra' : 'Solved once via min-heap Dijkstra'}</text>
+          <text x="454" y="129" fill="var(--emerald)" font-size="11.5" font-weight="600" font-family="Inter">✓ B → A: ${lang === 'vn' ? 'Trúng cache O(1) miễn phí!' : 'Instant O(1) cache hit for free!'}</text>
+          <text x="454" y="152" fill="var(--text-secondary)" font-size="11" font-family="Inter">${lang === 'vn' ? '(Lưu cả -1 nếu không có đường để khỏi tìm lại)' : '(Caches -1 for unreachable islands like Phú Quốc too)'}</text>
+        </svg>
+      `,
+      en: {
+        title: 'Lazy Dijkstra + Symmetric Pair Cache',
+        subtitle: 'Solve every undirected depot pair at most once; reuse both directions in O(1)',
+        problem: 'From 2025-09-01 (AC-10), distance rules require shortest-path routing on the road graph — including multi-hop shortcuts like Bình Phước → Bình Dương → Đồng Nai (110 km beating the 120 km direct road). Running Dijkstra on 1,000,000 orders would waste massive CPU.',
+        how: [
+          'Uses a standard min-heap Dijkstra (<code>container/heap</code>) on the undirected adjacency list built from <code>roads.json</code>.',
+          'Normalizes every lookup key as sorted <code>min(a,b) + "|" + max(a,b)</code> so solving <code>A → B</code> automatically caches <code>B → A</code>.',
+          'Unreachable pairs (like Phú Quốc → HCM) also cache <code>-1</code> so repeated <code>NO_ROUTE</code> orders return in O(1).'
+        ],
+        tradeoff: 'In the single-run CLI, lazy caching avoids upfront O(V³) Floyd-Warshall cost when only a few routes appear. At 20M orders/day across stateless worker nodes, we switch to a tiny read-only precomputed Floyd-Warshall matrix at boot so workers need zero cache locks.',
+        soundbite: '“Because Vietnam’s road graph is undirected, sorting the cache key as min|max halves our Dijkstra work and turns 99.99% of 1M orders into O(1) map hits.”',
+      },
+      vn: {
+        title: 'Dijkstra Lười + Bộ Nhớ Đệm Đối Xứng (min|max)',
+        subtitle: 'Mỗi cặp kho chỉ chạy Dijkstra tối đa 1 lần; chiều ngược lại tự động trúng cache O(1)',
+        problem: 'Từ 01/09/2025 (AC-10), hệ thống phải tìm đường đi ngắn nhất trên đồ thị đường bộ — kể cả đường vòng ngắn hơn đường thẳng (như Bình Phước → Bình Dương → Đồng Nai = 110km ngắn hơn đường thẳng 120km). Chạy lại Dijkstra cho 1 triệu đơn sẽ cực kỳ lãng phí CPU.',
+        how: [
+          'Dùng Dijkstra với hàng đợi ưu tiên min-heap (<code>container/heap</code>) trên đồ thị vô hướng đọc từ <code>roads.json</code>.',
+          'Chuẩn hóa khóa cache theo thứ tự chữ cái <code>min(a,b) + "|" + max(a,b)</code>: tính xong chiều <code>A → B</code> thì chiều <code>B → A</code> có sẵn ngay!',
+          'Các cặp không có đường đi (như đảo Phú Quốc → TP.HCM) cũng được cache giá trị <code>-1</code> để các đơn <code>NO_ROUTE</code> sau trả về tức thì.'
+        ],
+        tradeoff: 'Trong CLI chạy một lần, cache lười giúp không phải tính trước O(V³) cho những tuyến không có đơn. Khi mở rộng lên 20 triệu đơn/ngày trên nhiều máy stateless, ta chuyển sang ma trận Floyd-Warshall chỉ-đọc nạp lúc khởi động để không cần lock.',
+        soundbite: '“Vì đồ thị đường bộ là vô hướng, chỉ cần sắp xếp khóa cache theo dạng min|max là giảm một nửa số lần chạy Dijkstra và biến 99,99% trong 1 triệu đơn thành tra cứu O(1).”',
+      },
+    },
+    {
+      key: 'adr-09-13',
+      badge: 'ADR-09 & 13',
+      badgeCls: 'badge-violet',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 186" role="img" aria-label="Untyped RawOrder Priority and Raw Byte Cache">
+          <!-- Left: AC-04 Priority Funnel -->
+          <rect x="14" y="14" width="360" height="158" rx="10" fill="var(--bg-card)" stroke="var(--violet-border)"/>
+          <text x="28" y="34" fill="var(--violet-text)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">ADR-09 · UNTYPED interface{} PARSING</text>
+          <text x="28" y="54" fill="var(--text-secondary)" font-size="11" font-family="JetBrains Mono">{"created_at":"2025-06-20","weight_g":"abc"}</text>
+          <rect x="28" y="66" width="332" height="24" rx="5" fill="var(--emerald-bg)" stroke="var(--emerald-border)"/>
+          <text x="38" y="82" fill="var(--emerald)" font-size="11" font-weight="600" font-family="JetBrains Mono">1. NO_PRICE_BOARD  ← fires FIRST ✓</text>
+          <rect x="28" y="96" width="332" height="22" rx="5" fill="var(--bg-input)" stroke="var(--border)"/>
+          <text x="38" y="111" fill="var(--text-muted)" font-size="10.5" font-family="JetBrains Mono">2. UNKNOWN_PROVINCE → 3. MISSING_DISTRICT</text>
+          <rect x="28" y="124" width="332" height="22" rx="5" fill="var(--bg-input)" stroke="var(--border)"/>
+          <text x="38" y="139" fill="var(--text-muted)" font-size="10.5" font-family="JetBrains Mono">4. BAD_WEIGHT → 5. BAD_DIMENSIONS</text>
+          <text x="28" y="162" fill="var(--rose)" font-size="10" font-family="Inter">${lang === 'vn' ? '(Nếu dùng int chuẩn, json.Unmarshal sẽ crash sớm trước bước 1!)' : '(Strict *int would crash during json.Unmarshal before step 1!)'}</text>
+
+          <!-- Right: GC Pointer Pressure -->
+          <rect x="394" y="14" width="372" height="158" rx="10" fill="var(--bg-card)" stroke="var(--emerald-border)"/>
+          <text x="410" y="34" fill="var(--emerald)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">ADR-13 · RAW []byte DEDUPE CACHE (1M ORDERS)</text>
+          <rect x="410" y="50" width="340" height="44" rx="7" fill="var(--rose-bg)" stroke="var(--rose-border)"/>
+          <text x="422" y="68" fill="var(--rose)" font-size="11" font-weight="700" font-family="JetBrains Mono">✕ map[string]QuoteOutput</text>
+          <text x="422" y="85" fill="var(--text-secondary)" font-size="11" font-family="Inter">${lang === 'vn' ? '10 con trỏ/struct × 1M = 10.000.000 con trỏ GC phải quét!' : '10 pointers/struct × 1M = 10,000,000 heap pointers for GC!'}</text>
+
+          <rect x="410" y="106" width="340" height="52" rx="7" fill="var(--emerald-bg)" stroke="var(--emerald-border)"/>
+          <text x="422" y="125" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">✓ map[string][]byte (flat JSON)</text>
+          <text x="422" y="143" fill="var(--text-primary)" font-size="11" font-family="Inter">${lang === 'vn' ? '0 con trỏ nội bộ → GC lướt qua tức thì, trùng lặp chỉ ~240 ns!' : '0 interior pointers → near-zero GC pauses, ~240 ns dup flip!'}</text>
+        </svg>
+      `,
+      en: {
+        title: 'Untyped RawOrder & Raw-Byte Dedupe Cache',
+        subtitle: 'Strict AC-04 error precedence without unmarshal crashes + GC-friendly 1M caching',
+        problem: 'Two subtle Go traps: (1) Strict typed JSON fields crash on invalid types like <code>"weight_g": "abc"</code> before higher-priority AC-04 rules like <code>NO_PRICE_BOARD</code> can run. (2) Caching 1M <code>QuoteOutput</code> structs with 10 pointer fields creates 10M pointers for Go’s GC to trace.',
+        how: [
+          '<code>RawOrder</code> declares <code>WeightG</code> and dimensions as <code>interface{}</code>, letting <code>ValidateOrder</code> enforce AC-04 checks in exact 1→5 priority order.',
+          'The deduplication cache stores already-serialized JSON bytes (<code>map[string][]byte</code>) instead of Go structs.',
+          'On a duplicate hit, we simply flip <code>"duplicate":false</code> → <code>"duplicate":true</code> and emit the exact first-seen quote.'
+        ],
+        tradeoff: 'Duplicates pay ~240 ns to flip the flag, while 98%+ unique orders in a 1M stream avoid millions of heap pointers and keep Go garbage collection pauses below 1 ms.',
+        soundbite: '“Keeping RawOrder untyped protects AC-04 validation priority, and storing flat []byte JSON in the dedupe cache eliminates 10 million GC pointers at 1M-order scale.”',
+      },
+      vn: {
+        title: 'RawOrder Kiểu Động & Cache Byte Thô ([]byte)',
+        subtitle: 'Bảo toàn thứ tự lỗi AC-04 và giảm 10 triệu con trỏ cho Garbage Collector ở mốc 1 triệu đơn',
+        problem: 'Hai cái bẫy tinh vi trong Go: (1) Nếu khai báo <code>weight_g int</code>, JSON sai kiểu như <code>"weight_g": "abc"</code> sẽ làm <code>json.Unmarshal</code> chết ngay trước khi kịp kiểm tra lỗi ưu tiên cao hơn là <code>NO_PRICE_BOARD</code>. (2) Cache 1 triệu struct <code>QuoteOutput</code> (mỗi struct có 10 con trỏ) tạo ra 10 triệu con trỏ khiến GC của Go phải quét rất nặng.',
+        how: [
+          '<code>RawOrder</code> dùng <code>interface{}</code> cho khối lượng và kích thước, nhờ đó <code>ValidateOrder</code> luôn kiểm tra đủ 5 bước AC-04 theo đúng thứ tự ưu tiên 1→5.',
+          'Bộ đệm chống trùng đơn lưu thẳng chuỗi JSON đã encode (<code>map[string][]byte</code>) thay vì lưu struct.',
+          'Khi gặp đơn trùng <code>order_id</code>, chỉ cần bật cờ <code>"duplicate":true</code> từ bản lưu đầu tiên mà không đụng tới sức chứa kho.'
+        ],
+        tradeoff: 'Đơn trùng tốn thêm ~240 ns để sửa cờ, đổi lại hơn 98% đơn mới trong tệp 1 triệu đơn không tạo rác con trỏ, giữ thời gian dừng GC dưới 1 ms.',
+        soundbite: '“Dùng interface{} giúp thứ tự ưu tiên lỗi AC-04 luôn chuẩn xác, còn lưu []byte phẳng trong dedupe cache giúp loại bỏ 10 triệu con trỏ GC khi chạy 1 triệu đơn.”',
+      },
+    },
+    {
+      key: 'adr-12-14',
+      badge: 'ADR-12 & 14',
+      badgeCls: 'badge-emerald',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 186" role="img" aria-label="Pure Integer Money and Isolated Web UI">
+          <!-- Left: Int vs Float -->
+          <rect x="14" y="14" width="366" height="158" rx="10" fill="var(--bg-card)" stroke="var(--emerald-border)"/>
+          <text x="28" y="34" fill="var(--emerald)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">ADR-12 · PURE INTEGER MONEY MATH</text>
+          <rect x="28" y="50" width="338" height="42" rx="6" fill="var(--rose-bg)" stroke="var(--rose-border)"/>
+          <text x="40" y="68" fill="var(--rose)" font-size="11" font-weight="700" font-family="JetBrains Mono">✕ float64: floor(35000 * 0.03)</text>
+          <text x="40" y="84" fill="var(--text-secondary)" font-size="10.5" font-family="JetBrains Mono">IEEE-754 drift → 1049.9999999 → 1049 VND!</text>
+          <rect x="28" y="104" width="338" height="52" rx="6" fill="var(--emerald-bg)" stroke="var(--emerald-border)"/>
+          <text x="40" y="124" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">✓ int: (base * pct) / 100</text>
+          <text x="40" y="144" fill="var(--text-primary)" font-size="10.5" font-family="JetBrains Mono">(35000 * 3) / 100 = 1050 VND · Exact 100%</text>
+
+          <!-- Right: Isolated UI Track -->
+          <rect x="400" y="14" width="366" height="158" rx="10" fill="var(--bg-card)" stroke="var(--cyan-border)"/>
+          <text x="414" y="34" fill="var(--cyan)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">ADR-14 · DUAL-TRACK ISOLATION</text>
+          <rect x="414" y="50" width="338" height="36" rx="6" fill="var(--emerald-bg)" stroke="var(--emerald-border)"/>
+          <text x="426" y="72" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">CLI: ProcessOrder() → 0 trace branches</text>
+          <rect x="414" y="96" width="338" height="36" rx="6" fill="var(--violet-bg)" stroke="var(--violet-border)"/>
+          <text x="426" y="118" fill="var(--violet-text)" font-size="11" font-weight="700" font-family="JetBrains Mono">UI:  ProcessOrderWithTrace() → 6-stage JSON</text>
+          <text x="414" y="154" fill="var(--cyan)" font-size="11" font-weight="600" font-family="Inter">✓ ${lang === 'vn' ? 'trace_test.go khóa chặt 22 ví dụ giống nhau 100%' : 'trace_test.go enforces byte-identical parity on all 22 examples'}</text>
+        </svg>
+      `,
+      en: {
+        title: 'Whole-Number Money & Isolated Web UI',
+        subtitle: 'Zero IEEE-754 rounding surprises + zero-overhead separation between CLI and Demo UI',
+        problem: 'Floating-point multiplication in money calculations can silently drift (e.g., <code>1049.99999998</code> floored to <code>1049</code> instead of <code>1050</code>). Meanwhile, sprinkling <code>if trace != nil</code> branches inside the CLI hot loop hurts 1M-order throughput.',
+        how: [
+          'All 3 roundings use pure integer arithmetic: volumetric <code>(L*W*H + 4) / 5</code>, extra blocks <code>(rem + step - 1) / step</code>, surcharge <code>(base * pct) / 100</code>, and half-up 1,000 VND via modulo <code>raw % 1000 >= 500</code>.',
+          'The Web UI calls a dedicated <code>ProcessOrderWithTrace</code> wrapper in <code>internal/engine/trace.go</code> instead of polluting <code>Engine.ProcessOrder</code>.',
+          '<code>trace_test.go</code> automatically verifies that both paths return identical <code>QuoteOutput</code> on every single worked example.'
+        ],
+        tradeoff: 'Maintaining a separate traced wrapper means updating two places when rules change, which is guarded immediately by our automated parity test suite.',
+        soundbite: '“Never trust float64 with money, and never let presentation telemetry slow down a 1M-order hot loop — automated parity tests keep both tracks 100% locked together.”',
+      },
+      vn: {
+        title: 'Tiền Tệ Số Nguyên & Tách Biệt Hoàn Toàn Web UI',
+        subtitle: 'Tuyệt đối không sai số dấu phẩy động IEEE-754 và không ảnh hưởng tốc độ lõi CLI',
+        problem: 'Nhân chia tiền bằng <code>float64</code> rất dễ bị lệch cực nhỏ (như <code>1049.9999998</code> làm tròn xuống thành <code>1049</code> thay vì <code>1050</code>). Đồng thời, nếu chèn nhánh <code>if trace != nil</code> vào vòng lặp chính thì hiệu năng 1 triệu đơn sẽ bị ảnh hưởng.',
+        how: [
+          'Cả 3 phép làm tròn đều viết bằng số nguyên thuần: trọng lượng quy đổi <code>(L*W*H + 4) / 5</code>, bước khối lượng thêm <code>(rem + step - 1) / step</code>, phụ phí <code>(base * pct) / 100</code>, và làm tròn 1.000đ bằng phép chia dư <code>raw % 1000 >= 500</code>.',
+          'Web UI gọi hàm bọc riêng <code>ProcessOrderWithTrace</code> thay vì đụng vào vòng lặp nóng <code>Engine.ProcessOrder</code> của CLI.',
+          'Bộ test <code>trace_test.go</code> tự động kiểm tra 22 ví dụ chuẩn để bảo đảm cả hai luồng ra kết quả giống hệt nhau từng byte.'
+        ],
+        tradeoff: 'Phải giữ đồng bộ 2 luồng khi sửa luật, nhưng đổi lại bài test tự động sẽ báo đỏ ngay nếu có bất kỳ sai lệch nào.',
+        soundbite: '“Tuyệt đối không dùng float64 để tính tiền, và không bao giờ để telemetry giao diện làm chậm luồng CLI 1 triệu đơn — test đối chiếu tự động giữ 2 luồng luôn khớp 100%.”',
+      },
+    },
+    {
+      key: 'adr-16',
+      badge: 'ADR-16',
+      badgeCls: 'badge-violet',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 186" role="img" aria-label="LLM at the Edge, Deterministic Go at the Core">
+          <defs>
+            <marker id="aVi16" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--violet)"/></marker>
+            <marker id="aCy16" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--cyan)"/></marker>
+          </defs>
+          <!-- Untrusted Messy Input -->
+          <rect x="14" y="34" width="194" height="114" rx="10" fill="var(--amber-bg)" stroke="var(--amber-border)"/>
+          <text x="28" y="56" fill="var(--amber)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">UNTRUSTED EDGE</text>
+          <text x="28" y="78" fill="var(--text-primary)" font-size="11" font-family="Inter">"230 Dai lo Binh Duong,</text>
+          <text x="28" y="96" fill="var(--text-primary)" font-size="11" font-family="Inter">P. Phu Cuong, TDM, BD"</text>
+          <text x="28" y="122" fill="var(--text-secondary)" font-size="10.5" font-family="Inter">${lang === 'vn' ? 'Viết tắt, thiếu dấu, chú thích' : 'Slang, no accents, landmarks'}</text>
+
+          <line x1="208" y1="91" x2="244" y2="91" stroke="var(--violet)" stroke-width="2" marker-end="url(#aVi16)"/>
+
+          <!-- Gemini / Vertex AI Edge -->
+          <rect x="248" y="24" width="234" height="134" rx="10" fill="var(--violet-bg)" stroke="var(--violet-border)" stroke-width="1.5"/>
+          <text x="262" y="46" fill="var(--violet-text)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">GEMINI FLASH EDGE PARSER</text>
+          <text x="262" y="68" fill="var(--text-primary)" font-size="11" font-family="Inter">• Vertex AI ADC (OAuth2 refresh)</text>
+          <text x="262" y="88" fill="var(--text-primary)" font-size="11" font-family="Inter">• or Google AI Studio API Key</text>
+          <text x="262" y="108" fill="var(--text-primary)" font-size="11" font-family="Inter">• Strict JSON output + confidence</text>
+          <text x="262" y="132" fill="var(--emerald)" font-size="10.5" font-weight="600" font-family="JetBrains Mono">No key? Clean 503 + UI disabled</text>
+
+          <line x1="482" y1="91" x2="518" y2="91" stroke="var(--cyan)" stroke-width="2" marker-end="url(#aCy16)"/>
+
+          <!-- Deterministic Go Core -->
+          <rect x="522" y="24" width="244" height="134" rx="10" fill="var(--cyan-bg)" stroke="var(--cyan-border)" stroke-width="1.5"/>
+          <text x="536" y="46" fill="var(--cyan)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">DETERMINISTIC GO CORE</text>
+          <text x="536" y="70" fill="var(--text-primary)" font-size="11" font-family="JetBrains Mono">{"province":"Bình Dương",</text>
+          <text x="536" y="88" fill="var(--text-primary)" font-size="11" font-family="JetBrains Mono"> "district":"Thủ Dầu Một",</text>
+          <text x="536" y="106" fill="var(--text-primary)" font-size="11" font-family="JetBrains Mono"> "ward":"Phú Cường"}</text>
+          <text x="536" y="134" fill="var(--emerald)" font-size="10.5" font-weight="700" font-family="Inter">✓ ${lang === 'vn' ? 'Go tính giá & kho — AI không đoán tiền!' : 'Go owns all pricing, routing & hubs!'}</text>
+        </svg>
+      `,
+      en: {
+        title: 'Gemini / Vertex AI Messy Address Parser',
+        subtitle: 'Probabilistic AI strictly at the input edge; deterministic Go owns every rule',
+        problem: 'Real Vietnamese shippers type messy free-text addresses like <code>"45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG"</code> or <code>"TDM, BD"</code> that rule-based prefix strippers alone cannot parse.',
+        how: [
+          '<code>POST /api/parse-address</code> calls Gemini Flash (auto-discovering Vertex AI ADC with OAuth2 token refresh + <code>x-goog-user-project</code>, or Google AI Studio API Key) with catalog-grounded prompt and strict JSON output.',
+          'Returns structured <code>province / district / ward</code>, confidence level, list of cleaned tokens, and ambiguity warnings.',
+          'Hands the structured address to the exact deterministic Go engine — and disables cleanly (HTTP 503 + dimmed button) whenever credentials are absent so offline judging never breaks.'
+        ],
+        tradeoff: 'An LLM call adds ~400–900 ms at the edge, so it is strictly opt-in for messy human text — never placed inside the 196k ops/sec structured CLI pipeline.',
+        soundbite: '“We use AI only where language is fuzzy — parsing messy Vietnamese courier text at the edge — and never let an LLM hallucinate prices, rounding, or hub capacity.”',
+      },
+      vn: {
+        title: 'Phân Tích Địa Chỉ Lộn Xộn Bằng Gemini / Vertex AI',
+        subtitle: 'AI xác suất chỉ đứng ở biên đầu vào; lõi Go tất định quyết định toàn bộ giá & điều phối',
+        problem: 'Khách gửi hàng thực tế ở Việt Nam thường gõ địa chỉ tự do như <code>"45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG"</code> hay <code>"TDM, BD"</code> — bộ tách tiền tố thuần quy tắc không thể hiểu hết được.',
+        how: [
+          'Endpoint <code>POST /api/parse-address</code> gọi Gemini Flash (tự động nhận diện Vertex AI ADC kèm làm mới token OAuth2 hoặc dùng Google AI API Key) với prompt gắn danh mục tỉnh/phường chuẩn và ép trả về JSON.',
+          'Trả về đầy đủ <code>province / district / ward</code>, độ tin cậy, danh sách các cụm từ đã làm sạch và cảnh báo mơ hồ.',
+          'Chuyển địa chỉ sạch đó sang lõi Go tất định để báo giá — và tự động tắt gọn (HTTP 503 + làm mờ nút) khi không có key để không bao giờ lỗi lúc chấm offline.'
+        ],
+        tradeoff: 'Gọi LLM tốn ~400–900 ms nên chỉ bật theo nhu cầu cho văn bản tự do ở giao diện, tuyệt đối không đưa vào luồng CLI 196k đơn/giây.',
+        soundbite: '“Chúng tôi chỉ dùng AI ở nơi ngôn ngữ mơ hồ là chuẩn hóa địa chỉ Việt Nam ngoài biên — tuyệt đối không để LLM tự đoán giá tiền, làm tròn hay sức chứa kho.”',
+      },
+    },
+    {
+      key: 'fuelsync',
+      badge: 'internal/fuelsync',
+      badgeCls: 'badge-emerald',
+      diagram: (lang) => `
+        <svg class="adr-diagram-svg" viewBox="0 0 780 186" role="img" aria-label="Boot-Time Live Fuel Sync Flow">
+          <defs>
+            <marker id="aEmF" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--emerald)"/></marker>
+            <marker id="aCyF" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--cyan)"/></marker>
+            <marker id="aAmF" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9z" fill="var(--amber)"/></marker>
+          </defs>
+          <!-- Node 1: Boot -->
+          <rect x="14" y="64" width="114" height="54" rx="8" fill="var(--bg-card)" stroke="var(--cyan-border)"/>
+          <text x="71" y="88" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="700" font-family="JetBrains Mono">Engine Boot</text>
+          <text x="71" y="105" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-family="JetBrains Mono">SyncIfStale()</text>
+
+          <line x1="128" y1="91" x2="158" y2="91" stroke="var(--cyan)" stroke-width="2" marker-end="url(#aCyF)"/>
+
+          <!-- Decision: latest == today? -->
+          <polygon points="222,48 286,91 222,134 158,91" fill="var(--bg-card)" stroke="var(--amber)" stroke-width="1.6"/>
+          <text x="222" y="88" text-anchor="middle" fill="var(--text-primary)" font-size="10.5" font-weight="700">latest ==</text>
+          <text x="222" y="102" text-anchor="middle" fill="var(--text-primary)" font-size="10.5" font-weight="700">today?</text>
+
+          <!-- YES branch (top) -->
+          <path d="M 222 48 L 222 24 L 624 24 L 624 62" fill="none" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#aEmF)"/>
+          <rect x="318" y="12" width="214" height="22" rx="11" fill="var(--emerald-bg)" stroke="var(--emerald-border)"/>
+          <text x="425" y="26.5" text-anchor="middle" fill="var(--emerald)" font-size="10" font-weight="700" font-family="JetBrains Mono">YES → 0 HTTP calls (&lt;0.1 ms)</text>
+
+          <!-- NO branch (middle) -->
+          <line x1="286" y1="91" x2="322" y2="91" stroke="var(--cyan)" stroke-width="2" marker-end="url(#aCyF)"/>
+          <rect x="324" y="60" width="228" height="62" rx="8" fill="var(--cyan-bg)" stroke="var(--cyan-border)"/>
+          <text x="438" y="81" text-anchor="middle" fill="var(--cyan)" font-size="10.5" font-weight="700" font-family="JetBrains Mono">GET Petrolimex &lt;tbody&gt; (3s)</text>
+          <text x="438" y="99" text-anchor="middle" fill="var(--text-primary)" font-size="10.5" font-family="JetBrains Mono">RON 95 + DO 0,05S → .tmp rename</text>
+          <text x="438" y="114" text-anchor="middle" fill="var(--text-secondary)" font-size="9.5" font-family="Inter">${lang === 'vn' ? 'Ghi nguyên tử vào fuel-prices.json' : 'Atomic append to fuel-prices.json'}</text>
+
+          <line x1="552" y1="91" x2="584" y2="91" stroke="var(--emerald)" stroke-width="2" marker-end="url(#aEmF)"/>
+
+          <!-- Fallback branch (bottom) -->
+          <path d="M 438 122 L 438 158 L 624 158 L 624 120" fill="none" stroke="var(--amber)" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#aAmF)"/>
+          <rect x="352" y="146" width="246" height="22" rx="11" fill="var(--amber-bg)" stroke="var(--amber-border)"/>
+          <text x="475" y="160.5" text-anchor="middle" fill="var(--amber)" font-size="10" font-weight="700" font-family="JetBrains Mono">${lang === 'vn' ? 'Lỗi/Offline → Giữ nguyên JSON cũ' : 'Error / Offline → Keep existing JSON'}</text>
+
+          <!-- Final LoadAll -->
+          <rect x="586" y="64" width="178" height="54" rx="8" fill="var(--emerald-bg)" stroke="var(--emerald-border)"/>
+          <text x="675" y="88" text-anchor="middle" fill="var(--emerald)" font-size="11" font-weight="700" font-family="JetBrains Mono">data.LoadAll()</text>
+          <text x="675" y="105" text-anchor="middle" fill="var(--text-primary)" font-size="10" font-family="Inter">${lang === 'vn' ? '2025 cũ vẫn nguyên vẹn!' : '2025 tests 100% untouched'}</text>
+        </svg>
+      `,
+      en: {
+        title: 'Boot-Time Live Vietnam Fuel Price Sync',
+        subtitle: 'Stdlib-only startup component that keeps fuel-prices.json fresh with zero risk to offline or historical runs',
+        problem: 'Fetching live fuel prices on every order would crush latency and break determinism, while scraping Cloudflare-gated sites (like PVOIL 403) fails reliably from a Go binary.',
+        how: [
+          'Standalone package <code>internal/fuelsync</code> runs once at boot in both <code>cmd/engine</code> and <code>cmd/web</code> before <code>data.LoadAll</code>.',
+          'Checks the latest <code>effective_from</code> in <code>data/fuel-prices.json</code>: if already equal to today, skips network in <code>&lt; 0.1 ms</code>.',
+          'If stale, fetches the open Petrolimex retail table (<code>webgia.com</code>, <strong>3s timeout</strong>), extracts Region 1 Petrol (<code>RON 95</code>) &amp; Diesel (<code>DO 0,05S</code>) from <code>&lt;tbody&gt;</code>, and atomically writes via <code>.tmp</code> + <code>os.Rename</code>. Any error leaves existing JSON untouched.'
+        ],
+        tradeoff: 'Appending today’s date strictly after <code>2025-09-01</code> means all 19 official 2025 worked examples remain 100% identical, while any order dated today automatically quotes real Vietnamese market diesel & petrol prices.',
+        soundbite: '“It checks the JSON date once at boot, fetches real Petrolimex prices in under 3 seconds if stale, writes atomically, and silently falls back offline — zero impact on historical accuracy or 1M throughput.”',
+      },
+      vn: {
+        title: 'Đồng Bộ Giá Xăng Dầu Việt Nam Trực Tuyến Lúc Khởi Động',
+        subtitle: 'Thành phần độc lập chỉ dùng stdlib Go — tự động cập nhật fuel-prices.json an toàn tuyệt đối',
+        problem: 'Gọi HTTP lấy giá xăng ở từng đơn hàng sẽ phá vỡ tốc độ lẫn tính tất định, còn trang bị chặn Cloudflare (như PVOIL trả 403) sẽ không thể đọc ổn định từ Go.',
+        how: [
+          'Gói tách biệt <code>internal/fuelsync</code> chạy duy nhất 1 lần lúc khởi động ở cả <code>cmd/engine</code> và <code>cmd/web</code>, ngay trước <code>data.LoadAll</code>.',
+          'Kiểm tra ngày <code>effective_from</code> mới nhất trong <code>data/fuel-prices.json</code>: nếu đã là hôm nay, bỏ qua mạng ngay trong <code>&lt; 0,1 ms</code>.',
+          'Nếu cũ hơn, gọi bảng giá bán lẻ Petrolimex công khai (<code>webgia.com</code>, <strong>timeout 3 giây</strong>), trích xuất Xăng <code>RON 95</code> & Dầu <code>DO 0,05S</code> Vùng 1 từ thẻ <code>&lt;tbody&gt;</code> và ghi nguyên tử qua file tạm <code>.tmp</code> + đổi tên. Mọi lỗi mạng/parse đều giữ nguyên file JSON cũ.'
+        ],
+        tradeoff: 'Vì ngày hôm nay nằm hoàn toàn sau mốc <code>2025-09-01</code>, cả 19 bộ test chính thức năm 2025 giữ nguyên 100%, trong khi đơn đặt hôm nay tự động tính theo giá xăng dầu thực tế của thị trường Việt Nam.',
+        soundbite: '“Thành phần đồng bộ chỉ kiểm tra ngày 1 lần lúc khởi động, tự lấy giá Petrolimex thật với timeout 3 giây, ghi file nguyên tử và tự lùi về dữ liệu cũ khi mất mạng — không ảnh hưởng bài test lịch sử hay tốc độ 1 triệu đơn.”',
+      },
+    },
+  ];
+
+  function openAdrModalByKey(key) {
+    const idx = ADR_DEEP_DIVES.findIndex((d) => d.key === key);
+    if (idx >= 0) openAdrModalByIndex(idx);
+  }
+
+  function openAdrModalByIndex(idx) {
+    state.adrModalIdx = idx;
+    state.adrModalOpen = true;
+    $('adrModalBackdrop')?.classList.remove('hidden');
+    renderAdrModal();
+  }
+
+  function closeAdrModal() {
+    state.adrModalOpen = false;
+    $('adrModalBackdrop')?.classList.add('hidden');
+  }
+
+  function renderAdrModal() {
+    if (!state.adrModalOpen) return;
+    const item = ADR_DEEP_DIVES[state.adrModalIdx];
+    if (!item) return;
+
+    const lang = state.adrLang === 'vn' ? 'vn' : 'en';
+    const copy = item[lang];
+    const labels = lang === 'vn'
+      ? {
+          problem: 'Vấn đề cần giải quyết',
+          how: 'Cách hoạt động bên trong',
+          tradeoff: 'Đánh đổi kỹ thuật',
+          soundbite: 'Câu trả lời ngắn gọn cho Hội đồng',
+          prev: '← Thiết kế trước',
+          next: 'Thiết kế tiếp →',
+        }
+      : {
+          problem: 'The Problem',
+          how: 'How It Works Under the Hood',
+          tradeoff: 'Why This Trade-Off Wins',
+          soundbite: 'Evaluator Q&A Soundbite',
+          prev: '← Previous Design',
+          next: 'Next Design →',
+        };
+
+    const badge = $('adrModalBadge');
+    badge.className = `badge ${item.badgeCls}`;
+    badge.textContent = item.badge;
+    $('adrModalCounter').textContent = `${state.adrModalIdx + 1} / ${ADR_DEEP_DIVES.length}`;
+    $('adrModalTitle').textContent = copy.title;
+    $('adrModalSubtitle').textContent = copy.subtitle;
+
+    document.querySelectorAll('[data-adr-lang]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.adrLang === lang);
+    });
+
+    $('adrModalDiagram').innerHTML = item.diagram(lang);
+    $('adrModalSections').innerHTML = `
+      <div class="exp-card exp-amber">
+        <div class="exp-card-title">⚡ ${esc(labels.problem)}</div>
+        <p>${copy.problem}</p>
+      </div>
+      <div class="exp-card exp-cyan">
+        <div class="exp-card-title">⚙ ${esc(labels.how)}</div>
+        <ul>${copy.how.map((h) => `<li>${h}</li>`).join('')}</ul>
+      </div>
+      <div class="exp-card exp-emerald">
+        <div class="exp-card-title">✓ ${esc(labels.tradeoff)}</div>
+        <p>${copy.tradeoff}</p>
+      </div>
+    `;
+    $('adrModalSoundbite').innerHTML = `
+      <div class="adr-soundbite-lbl">💬 ${esc(labels.soundbite)}</div>
+      <div class="adr-soundbite-txt">${esc(copy.soundbite)}</div>
+    `;
+
+    $('btnAdrPrev').textContent = labels.prev;
+    $('btnAdrNext').textContent = labels.next;
   }
 
   document.addEventListener('DOMContentLoaded', init);

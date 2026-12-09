@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -350,6 +351,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/state", s.handleState)
 	mux.HandleFunc("/api/reset", s.handleReset)
 	mux.HandleFunc("/api/benchmark", s.handleBenchmark)
+	mux.HandleFunc("/api/benchmark-stream", s.handleBenchmarkStream)
 	mux.HandleFunc("/api/fuel-sync", s.handleFuelSync)
 	mux.HandleFunc("/api/parse-address", s.handleParseAddress)
 
@@ -709,8 +711,8 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 	if count < 1000 {
 		count = 1000
 	}
-	if count > 200000 {
-		count = 200000
+	if count > 1000000 {
+		count = 1000000
 	}
 
 	rows := s.ds.MappingRows
@@ -783,6 +785,203 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 		Count:        count,
 		ElapsedMS:    float64(execElapsed.Microseconds()) / 1000.0,
 		GenMS:        float64(genElapsed.Microseconds()) / 1000.0,
+		OrdersPerSec: float64(count) / secs,
+		USPerOrder:   float64(execElapsed.Nanoseconds()) / float64(count) / 1000.0,
+		Quoted:       quoted,
+		Rejected:     rejected,
+		Duplicates:   duplicates,
+	})
+}
+
+type BenchmarkProgressEvent struct {
+	Phase        string  `json:"phase"` // "generating" | "running" | "done" | "error"
+	Processed    int     `json:"processed"`
+	Count        int     `json:"count"`
+	Pct          float64 `json:"pct"`
+	ElapsedMS    float64 `json:"elapsed_ms"`
+	GenMS        float64 `json:"gen_ms"`
+	OrdersPerSec float64 `json:"orders_per_sec"`
+	USPerOrder   float64 `json:"us_per_order"`
+	Quoted       int     `json:"quoted"`
+	Rejected     int     `json:"rejected"`
+	Duplicates   int     `json:"duplicates"`
+	Message      string  `json:"message,omitempty"`
+}
+
+// handleBenchmarkStream runs up to 1,000,000 synthetic orders through a fresh isolated
+// engine.ProcessOrder hot path while emitting ~40 smooth SSE progress frames for the UI.
+func (s *Server) handleBenchmarkStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	count := 1000000
+	if rawCount := r.URL.Query().Get("count"); rawCount != "" {
+		if n, err := strconv.Atoi(rawCount); err == nil && n > 0 {
+			count = n
+		}
+	}
+	if count < 1000 {
+		count = 1000
+	}
+	if count > 1000000 {
+		count = 1000000
+	}
+
+	rows := s.ds.MappingRows
+	if len(rows) == 0 {
+		http.Error(w, "no mapping rows loaded", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	sendEvent := func(ev BenchmarkProgressEvent) {
+		b, _ := json.Marshal(ev)
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+		flusher.Flush()
+	}
+
+	ctx := r.Context()
+
+	// Phase 1: Pre-generate authentic synthetic JSONL order payloads in memory
+	sendEvent(BenchmarkProgressEvent{
+		Phase:   "generating",
+		Count:   count,
+		Pct:     0,
+		Message: "Generating synthetic JSONL orders…",
+	})
+
+	genStart := time.Now()
+	rng := rand.New(rand.NewSource(42))
+	dates := []string{"2025-06-28", "2025-06-30", "2025-07-01", "2025-07-07", "2025-09-08", "2025-11-11"}
+	weights := []int{500, 800, 1200, 1500, 2200, 3500, 5000}
+
+	genTick := count / 5
+	if genTick < 50000 {
+		genTick = 50000
+	}
+
+	lines := make([][]byte, count)
+	for i := 0; i < count; i++ {
+		if i > 0 && i%genTick == 0 {
+			if ctx.Err() != nil {
+				return
+			}
+			sendEvent(BenchmarkProgressEvent{
+				Phase:     "generating",
+				Processed: i,
+				Count:     count,
+				GenMS:     float64(time.Since(genStart).Microseconds()) / 1000.0,
+				Message:   fmt.Sprintf("Generated %d / %d JSONL payloads…", i, count),
+			})
+		}
+		orderID := fmt.Sprintf("bench-%07d", i+1)
+		if i > 20 && rng.Intn(50) == 0 {
+			orderID = fmt.Sprintf("bench-%07d", rng.Intn(i)+1)
+		}
+		d := dates[rng.Intn(len(dates))]
+		wG := weights[rng.Intn(len(weights))]
+		fromRow := rows[rng.Intn(len(rows))]
+		toRow := rows[rng.Intn(len(rows))]
+
+		var line string
+		if d >= "2025-07-01" && rng.Intn(2) == 0 {
+			line = fmt.Sprintf(
+				`{"order_id":"%s","created_at":"%s","weight_g":%d,"from":{"province":"%s","ward":"%s"},"to":{"province":"%s","ward":"%s"}}`,
+				orderID, d, wG, fromRow.NewProvince, fromRow.NewWard, toRow.NewProvince, toRow.NewWard,
+			)
+		} else {
+			line = fmt.Sprintf(
+				`{"order_id":"%s","created_at":"%s","weight_g":%d,"from":{"province":"%s","district":"%s","ward":"%s"},"to":{"province":"%s","district":"%s","ward":"%s"}}`,
+				orderID, d, wG, fromRow.OldProvince, fromRow.OldDistrict, fromRow.OldWard, toRow.OldProvince, toRow.OldDistrict, toRow.OldWard,
+			)
+		}
+		lines[i] = []byte(line)
+	}
+	genMS := float64(time.Since(genStart).Microseconds()) / 1000.0
+
+	if ctx.Err() != nil {
+		return
+	}
+
+	// Phase 2: Stream through fresh isolated CLI hot path, emitting ~40 SSE progress ticks
+	benchEng := engine.New(s.ds)
+	quotedTok := []byte(`"status":"quoted"`)
+	dupTok := []byte(`"duplicate":true`)
+
+	step := count / 40
+	if step < 2000 {
+		step = 2000
+	}
+
+	var quoted, rejected, duplicates int
+	execStart := time.Now()
+	sendEvent(BenchmarkProgressEvent{
+		Phase: "running",
+		Count: count,
+		GenMS: genMS,
+	})
+
+	for i, line := range lines {
+		out := benchEng.ProcessOrder(line)
+		if bytes.Contains(out, dupTok) {
+			duplicates++
+		}
+		if bytes.Contains(out, quotedTok) {
+			quoted++
+		} else {
+			rejected++
+		}
+
+		doneCount := i + 1
+		if doneCount%step == 0 && doneCount < count {
+			if ctx.Err() != nil {
+				return
+			}
+			elapsed := time.Since(execStart)
+			secs := elapsed.Seconds()
+			if secs <= 0 {
+				secs = 1e-6
+			}
+			sendEvent(BenchmarkProgressEvent{
+				Phase:        "running",
+				Processed:    doneCount,
+				Count:        count,
+				Pct:          float64(doneCount) * 100.0 / float64(count),
+				ElapsedMS:    float64(elapsed.Microseconds()) / 1000.0,
+				GenMS:        genMS,
+				OrdersPerSec: float64(doneCount) / secs,
+				USPerOrder:   float64(elapsed.Nanoseconds()) / float64(doneCount) / 1000.0,
+				Quoted:       quoted,
+				Rejected:     rejected,
+				Duplicates:   duplicates,
+			})
+		}
+	}
+
+	execElapsed := time.Since(execStart)
+	secs := execElapsed.Seconds()
+	if secs <= 0 {
+		secs = 1e-6
+	}
+	sendEvent(BenchmarkProgressEvent{
+		Phase:        "done",
+		Processed:    count,
+		Count:        count,
+		Pct:          100.0,
+		ElapsedMS:    float64(execElapsed.Microseconds()) / 1000.0,
+		GenMS:        genMS,
 		OrdersPerSec: float64(count) / secs,
 		USPerOrder:   float64(execElapsed.Nanoseconds()) / float64(count) / 1000.0,
 		Quoted:       quoted,

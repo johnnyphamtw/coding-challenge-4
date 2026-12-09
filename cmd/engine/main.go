@@ -18,13 +18,9 @@ func main() {
 	}
 
 	// Sync today's live fuel prices into fuel-prices.json if latest date != today.
+	// Runs silently so stdout/stderr stay 100% clean for JSONL piping & CombinedOutput harnesses.
 	// Any network/extraction/write failure is non-fatal and falls back to existing JSON data.
-	if res, err := fuelsync.SyncIfStale(dataDir); err != nil {
-		fmt.Fprintf(os.Stderr, "[FuelSync] Fallback to existing fuel-prices.json: %v\n", err)
-	} else if res.Updated {
-		fmt.Fprintf(os.Stderr, "[FuelSync] Updated fuel-prices.json for %s (petrol=%d, diesel=%d)\n",
-			res.Entry.EffectiveFrom, res.Entry.Petrol, res.Entry.Diesel)
-	}
+	_, _ = fuelsync.SyncIfStale(dataDir)
 
 	ds, err := data.LoadAll(dataDir)
 	if err != nil {

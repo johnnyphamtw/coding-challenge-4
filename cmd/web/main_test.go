@@ -142,6 +142,21 @@ func TestStaticAndEndpoints(t *testing.T) {
 	if benchResp.Count != 2000 || benchResp.Quoted+benchResp.Rejected != 2000 || benchResp.OrdersPerSec <= 0 {
 		t.Fatalf("unexpected benchmark response: %+v", benchResp)
 	}
+
+	// 9. GET /api/benchmark-stream SSE progress frames
+	req = httptest.NewRequest(http.MethodGet, "/api/benchmark-stream?count=4000", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/benchmark-stream status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/event-stream") {
+		t.Fatalf("expected text/event-stream content-type, got %q", ct)
+	}
+	sseBody := rec.Body.String()
+	if !strings.Contains(sseBody, `"phase":"running"`) || !strings.Contains(sseBody, `"phase":"done"`) || !strings.Contains(sseBody, `"processed":4000`) {
+		t.Fatalf("SSE stream missing expected running/done frames:\n%s", sseBody)
+	}
 }
 
 func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
@@ -166,6 +181,13 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 		`id="scale20mSection"`,
 		`id="btnPresenterToggle"`,
 		`id="presenterDock"`,
+		`id="adrModalBackdrop"`,
+		`data-adr-lang="vn"`,
+		`1M Live Demo`,
+		`id="nyanProgressWrap"`,
+		`id="nyanCatSprite"`,
+		`id="btnCancelBenchmark"`,
+		`data-arch-view="20m"`,
 		`5.10s`,
 		`196,215`,
 		`dayBlock`,

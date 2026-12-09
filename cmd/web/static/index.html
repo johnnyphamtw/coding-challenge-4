@@ -49,7 +49,7 @@
       </button>
       <button class="nav-tab" data-page="scale" role="tab" aria-selected="false">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-        Scale &amp; 20M
+        1M Live Demo
       </button>
       <button class="nav-tab" data-page="design" role="tab" aria-selected="false">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
@@ -407,18 +407,120 @@
     </section>
 
     <!-- ================================================================ -->
-    <!-- PAGE 4: SCALE, 1M BENCHMARK & 20M DISTRIBUTED ARCHITECTURE       -->
+    <!-- PAGE 4: 1M ORDERS LIVE DEMO & BENCHMARK (AC-09)                  -->
     <!-- ================================================================ -->
     <section id="pageScale" class="page-view hidden">
       <div class="page-header-row">
         <div>
-          <h1 class="page-title">Scale, 1M Benchmark &amp; 20M Architecture</h1>
-          <p class="page-sub">Measured CLI throughput on consumer hardware (Apple M5 Pro), live hot-path benchmark runner, and 20M orders/day distributed scale design.</p>
+          <h1 class="page-title">1M Orders Live Demo (AC-09)</h1>
+          <p class="page-sub">Stream up to 1,000,000 synthetic JSONL orders live through the exact untouched Go CLI hot path with real-time Server-Sent Events progress.</p>
         </div>
         <span class="verify-badge">Target &lt; 60s · 11.7× Safety Margin</span>
       </div>
 
-      <!-- 4 Hero KPI Cards -->
+      <!-- Hero Live Stress-Test Runner with Nyan Cat SSE Progress Bar -->
+      <div class="panel live-bench-panel live-bench-hero">
+        <div class="live-bench-top">
+          <div>
+            <div class="insp-title">Live Go Hot-Path Stress Test</div>
+            <div class="insp-sub">Runs in-memory synthetic orders through a fresh isolated <code>engine.ProcessOrder</code> (exact CLI hot path, zero UI tracing overhead).</div>
+          </div>
+          <div class="live-bench-controls">
+            <label class="nyan-mode-toggle" title="Toggle Nyan Cat rainbow track vs Classic progress bar">
+              <input type="checkbox" id="chkNyanMode" checked />
+              <span class="nyan-toggle-pill">Nyan Cat 🌈</span>
+            </label>
+            <select id="selBenchCount" class="select-input bench-select" aria-label="Benchmark order count">
+              <option value="10000">10,000 orders</option>
+              <option value="50000">50,000 orders</option>
+              <option value="100000">100,000 orders</option>
+              <option value="1000000" selected>1,000,000 orders (~5s)</option>
+            </select>
+            <button type="button" id="btnRunBenchmark" class="btn btn-primary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Run 1M Live Demo
+            </button>
+            <button type="button" id="btnCancelBenchmark" class="btn btn-ghost btn-sm hidden">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Nyan Cat Real-Time SSE Progress Stage -->
+        <div id="nyanProgressWrap" class="nyan-wrap">
+          <div class="nyan-hud">
+            <div class="nyan-hud-left">
+              <span id="benchPhaseBadge" class="badge badge-cyan">READY</span>
+              <span id="benchProgressText" class="mono nyan-progress-text">0 / 1,000,000 orders · 0.0%</span>
+            </div>
+            <div class="nyan-hud-right mono">
+              <span id="benchLiveRate" class="accent-cyan">— ops/s</span>
+              <span class="nyan-sep">·</span>
+              <span id="benchLiveTime" class="muted">0.00 s</span>
+            </div>
+          </div>
+
+          <div id="nyanTrack" class="nyan-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Live benchmark progress">
+            <div class="nyan-stars" aria-hidden="true"></div>
+            <div id="nyanRainbow" class="nyan-rainbow"></div>
+            <div id="nyanCatSprite" class="nyan-cat-sprite" aria-hidden="true">
+              <svg class="nyan-cat-svg" viewBox="0 0 68 42" width="60" height="37" shape-rendering="crispEdges">
+                <!-- Tail -->
+                <rect x="2" y="18" width="4" height="4" fill="#111827"/>
+                <rect x="4" y="20" width="4" height="4" fill="#9ca3af"/>
+                <rect x="8" y="22" width="4" height="4" fill="#9ca3af"/>
+                <!-- Paws -->
+                <rect x="13" y="34" width="6" height="5" fill="#111827"/>
+                <rect x="14" y="34" width="4" height="3" fill="#9ca3af"/>
+                <rect x="23" y="35" width="6" height="5" fill="#111827"/>
+                <rect x="24" y="35" width="4" height="3" fill="#9ca3af"/>
+                <rect x="38" y="35" width="6" height="5" fill="#111827"/>
+                <rect x="39" y="35" width="4" height="3" fill="#9ca3af"/>
+                <rect x="48" y="34" width="6" height="5" fill="#111827"/>
+                <rect x="49" y="34" width="4" height="3" fill="#9ca3af"/>
+                <!-- Pop-Tart Body Outline & Crust -->
+                <rect x="12" y="4" width="34" height="30" rx="2" fill="#111827"/>
+                <rect x="14" y="6" width="30" height="26" fill="#f7c873"/>
+                <!-- Pink Frosting -->
+                <rect x="17" y="9" width="24" height="20" fill="#ff85c0"/>
+                <!-- Sprinkles -->
+                <rect x="20" y="12" width="3" height="3" fill="#e11d74"/>
+                <rect x="27" y="11" width="3" height="3" fill="#e11d74"/>
+                <rect x="35" y="13" width="3" height="3" fill="#e11d74"/>
+                <rect x="23" y="19" width="3" height="3" fill="#e11d74"/>
+                <rect x="31" y="18" width="3" height="3" fill="#e11d74"/>
+                <rect x="19" y="24" width="3" height="3" fill="#e11d74"/>
+                <rect x="28" y="24" width="3" height="3" fill="#e11d74"/>
+                <rect x="36" y="23" width="3" height="3" fill="#e11d74"/>
+                <!-- Cat Ears -->
+                <rect x="41" y="7" width="7" height="7" fill="#111827"/>
+                <rect x="43" y="9" width="4" height="5" fill="#9ca3af"/>
+                <rect x="56" y="7" width="7" height="7" fill="#111827"/>
+                <rect x="57" y="9" width="4" height="5" fill="#9ca3af"/>
+                <!-- Cat Head -->
+                <rect x="40" y="12" width="25" height="21" fill="#111827"/>
+                <rect x="42" y="14" width="21" height="17" fill="#9ca3af"/>
+                <!-- Eyes with White Glint -->
+                <rect x="46" y="18" width="4" height="4" fill="#111827"/>
+                <rect x="46" y="18" width="2" height="2" fill="#ffffff"/>
+                <rect x="56" y="18" width="4" height="4" fill="#111827"/>
+                <rect x="56" y="18" width="2" height="2" fill="#ffffff"/>
+                <!-- Rosy Cheeks -->
+                <rect x="43" y="23" width="4" height="3" fill="#ff85c0"/>
+                <rect x="59" y="23" width="4" height="3" fill="#ff85c0"/>
+                <!-- Nose & W Mouth -->
+                <rect x="52" y="21" width="3" height="2" fill="#111827"/>
+                <rect x="49" y="25" width="9" height="2" fill="#111827"/>
+                <rect x="49" y="24" width="2" height="2" fill="#111827"/>
+                <rect x="53" y="24" width="2" height="2" fill="#111827"/>
+                <rect x="56" y="24" width="2" height="2" fill="#111827"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div id="liveBenchResult" class="live-bench-result hidden"></div>
+      </div>
+
+      <!-- 4 Reference KPI Cards (Measured CLI Baseline) -->
       <div class="kpi-grid-4">
         <div class="kpi-card">
           <div class="kpi-val accent-emerald">5.10s</div>
@@ -440,28 +542,6 @@
           <div class="kpi-lbl">Vietnamese Normalizer</div>
           <div class="kpi-sub">NFC + prefix stripper</div>
         </div>
-      </div>
-
-      <!-- Live Stress-Test Runner -->
-      <div class="panel live-bench-panel">
-        <div class="live-bench-top">
-          <div>
-            <div class="insp-title">Live Go Hot-Path Benchmark</div>
-            <div class="insp-sub">Runs synthetic orders through a fresh isolated <code>engine.ProcessOrder</code> (exact CLI hot path, zero UI tracing overhead).</div>
-          </div>
-          <div class="live-bench-controls">
-            <select id="selBenchCount" class="select-input bench-select" aria-label="Benchmark order count">
-              <option value="10000">10,000 orders</option>
-              <option value="50000" selected>50,000 orders</option>
-              <option value="100000">100,000 orders</option>
-            </select>
-            <button type="button" id="btnRunBenchmark" class="btn btn-primary">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              Run Live Benchmark
-            </button>
-          </div>
-        </div>
-        <div id="liveBenchResult" class="live-bench-result hidden"></div>
       </div>
 
       <!-- 2-Column Case Study & Micro-Benchmarks -->
@@ -527,125 +607,9 @@
               <div class="pillar-desc">Zero <code>float64</code> surcharge math; exact integer division <code>(base*pct)/100</code>.</div>
             </div>
             <div class="pillar-item">
-              <div class="pillar-title">Zero-Clock CLI</div>
-              <div class="pillar-desc"><code>cmd/engine</code> never calls <code>time.Now()</code>; UI tracing stays isolated.</div>
+              <div class="pillar-title">Deterministic Core</div>
+              <div class="pillar-desc">Pricing &amp; dispatch depend strictly on <code>created_at</code>; boot-time <code>fuelsync</code> &amp; UI stay isolated.</div>
             </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 20,000,000 Orders/Day Distributed Architecture (Scale Question Answer) -->
-      <div id="scale20mSection" class="panel scale-20m-panel">
-        <div class="panel-card-head" style="margin-bottom:12px;">
-          <div>
-            <div class="insp-title">Scale Question: 20,000,000 Orders / Day Across Multiple Machines (ADR-15)</div>
-            <div class="insp-sub">What runs in parallel, what must preserve arrival order, and where mutable state lives.</div>
-          </div>
-          <span class="badge badge-cyan">Zero Cross-Hub Lock Contention</span>
-        </div>
-
-        <div class="arch-diagram-wrap">
-          <svg class="arch-20m-svg" viewBox="0 0 980 230" role="img" aria-label="20M Orders Distributed Architecture Diagram">
-            <defs>
-              <marker id="arrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--cyan)" />
-              </marker>
-              <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
-              </marker>
-              <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)" />
-              </marker>
-              <marker id="arrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--violet)" />
-              </marker>
-            </defs>
-
-            <!-- Zone backgrounds -->
-            <rect x="170" y="10" width="248" height="210" rx="10" class="arch-zone zone-parallel" />
-            <text x="184" y="29" class="arch-zone-label accent-cyan-svg">STATELESS · HORIZONTALLY PARALLEL (~85% CPU)</text>
-
-            <rect x="444" y="10" width="328" height="210" rx="10" class="arch-zone zone-ordered" />
-            <text x="458" y="29" class="arch-zone-label accent-amber-svg">STATEFUL · ARRIVAL ORDER PER HUB</text>
-
-            <rect x="794" y="10" width="176" height="210" rx="10" class="arch-zone zone-state" />
-            <text x="808" y="29" class="arch-zone-label accent-emerald-svg">DURABLE STATE</text>
-
-            <!-- Clients / Gateway -->
-            <rect x="12" y="64" width="132" height="104" rx="8" class="arch-box" />
-            <text x="78" y="92" text-anchor="middle" class="arch-box-title">API Gateway</text>
-            <text x="78" y="111" text-anchor="middle" class="arch-box-sub">20M orders/day</text>
-            <text x="78" y="128" text-anchor="middle" class="arch-box-sub">~5,000+ peak/s</text>
-            <text x="78" y="149" text-anchor="middle" class="arch-box-tag">Dedupe Pre-Check</text>
-
-            <!-- Stateless Pricing Tier -->
-            <rect x="186" y="44" width="216" height="162" rx="8" class="arch-box box-cyan" />
-            <text x="294" y="68" text-anchor="middle" class="arch-box-title">N Stateless Pricing Workers</text>
-            <text x="200" y="92" class="arch-box-li">• AC-04 Input Validation</text>
-            <text x="200" y="111" class="arch-box-li">• NFC Normalize &amp; Mapping</text>
-            <text x="200" y="130" class="arch-box-li">• Lane + Floyd-Warshall APSP</text>
-            <text x="200" y="149" class="arch-box-li">• Integer Base + Fuel Surcharge</text>
-            <text x="200" y="172" class="arch-box-note">Hot-reloaded atomic DataStore</text>
-            <text x="200" y="190" class="arch-box-note">Routes by merged-group hub key</text>
-
-            <!-- Kafka Partitioned Log -->
-            <rect x="458" y="44" width="128" height="162" rx="8" class="arch-box box-amber" />
-            <text x="522" y="68" text-anchor="middle" class="arch-box-title">Kafka Topic</text>
-            <text x="522" y="86" text-anchor="middle" class="arch-box-sub">Keyed by Hub</text>
-            <rect x="470" y="98" width="104" height="24" rx="4" class="arch-pill" />
-            <text x="522" y="114" text-anchor="middle" class="arch-pill-txt">P0: HCM + BD</text>
-            <rect x="470" y="130" width="104" height="24" rx="4" class="arch-pill" />
-            <text x="522" y="146" text-anchor="middle" class="arch-pill-txt">P1: Hà Nội</text>
-            <rect x="470" y="162" width="104" height="24" rx="4" class="arch-pill" />
-            <text x="522" y="178" text-anchor="middle" class="arch-pill-txt">P2: Đông Nam Bộ</text>
-
-            <!-- Sequential Hub Workers -->
-            <rect x="612" y="48" width="146" height="46" rx="7" class="arch-box box-emerald" />
-            <text x="685" y="68" text-anchor="middle" class="arch-box-title-sm">Hub Worker · HCM</text>
-            <text x="685" y="84" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
-
-            <rect x="612" y="104" width="146" height="46" rx="7" class="arch-box box-emerald" />
-            <text x="685" y="124" text-anchor="middle" class="arch-box-title-sm">Hub Worker · HN</text>
-            <text x="685" y="140" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
-
-            <rect x="612" y="160" width="146" height="46" rx="7" class="arch-box box-emerald" />
-            <text x="685" y="180" text-anchor="middle" class="arch-box-title-sm">Hub Worker · Region</text>
-            <text x="685" y="196" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
-
-            <!-- Durable State Stores -->
-            <rect x="808" y="48" width="148" height="72" rx="8" class="arch-box box-violet" />
-            <text x="882" y="70" text-anchor="middle" class="arch-box-title-sm">Redis Cluster</text>
-            <text x="882" y="88" text-anchor="middle" class="arch-box-sub">order_id → quote</text>
-            <text x="882" y="105" text-anchor="middle" class="arch-box-sub">Idempotency + TTL</text>
-
-            <rect x="808" y="134" width="148" height="72" rx="8" class="arch-box box-emerald" />
-            <text x="882" y="156" text-anchor="middle" class="arch-box-title-sm">Hub State / WAL</text>
-            <text x="882" y="174" text-anchor="middle" class="arch-box-sub">hub:{name}:{day}</text>
-            <text x="882" y="191" text-anchor="middle" class="arch-box-sub">Snapshots + Replay</text>
-
-            <!-- Connecting Arrows -->
-            <line x1="144" y1="116" x2="184" y2="116" stroke="var(--cyan)" stroke-width="2" marker-end="url(#arrCyan)" />
-            <line x1="402" y1="116" x2="456" y2="116" stroke="var(--amber)" stroke-width="2" marker-end="url(#arrAmber)" />
-            <line x1="586" y1="110" x2="610" y2="71" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
-            <line x1="586" y1="142" x2="610" y2="127" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
-            <line x1="586" y1="174" x2="610" y2="183" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
-            <line x1="758" y1="84" x2="806" y2="84" stroke="var(--violet)" stroke-width="1.8" marker-end="url(#arrViolet)" />
-            <line x1="758" y1="170" x2="806" y2="170" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
-          </svg>
-        </div>
-
-        <div class="pillar-grid" style="margin-top:14px;">
-          <div class="pillar-item">
-            <div class="pillar-title">1. Runs in Parallel (~85% CPU)</div>
-            <div class="pillar-desc">Validation, NFC normalization, mapping, lane classification, Floyd-Warshall APSP matrix lookup, and integer pricing are 100% stateless and scale linearly across N machines.</div>
-          </div>
-          <div class="pillar-item">
-            <div class="pillar-title">2. Arrival Order Per Hub</div>
-            <div class="pillar-desc">Hub capacity (AC-05) and idempotency first-write (AC-08) must be serialized. Partitioning Kafka by <code>origin_hub</code> lets one sequential Go worker (~200k ops/s) own each hub with zero distributed locks.</div>
-          </div>
-          <div class="pillar-item">
-            <div class="pillar-title">3. Merger-Day Shard Safety</div>
-            <div class="pillar-desc">Provinces that merge together (e.g. Bình Dương + HCM) share one <strong>merged-group partition key</strong> (<code>hồ chí minh</code>) so slipping pre-merger orders shift hubs inside one worker — no 2PC!</div>
           </div>
         </div>
       </div>
@@ -658,12 +622,27 @@
       <div class="page-header-row">
         <div>
           <h1 class="page-title">System Design, Trade-Offs &amp; Working with AI</h1>
-          <p class="page-sub">The whiteboard view of how our engine actually ticks, why we made each engineering bet, and how we kept AI honest.</p>
+          <p class="page-sub">Single-node engine &amp; 20M/day distributed blueprints, key engineering bets, and how we kept AI honest.</p>
         </div>
-        <span class="verify-badge">15 ADRs · Red→Green→Refactor TDD</span>
+        <span class="verify-badge">16 ADRs · Red→Green→Refactor TDD</span>
       </div>
 
-      <!-- Draw.io-Style System Design Diagram -->
+      <!-- Architecture Blueprint Switcher (Single-Node 1M vs Distributed 20M/Day) -->
+      <div class="arch-switcher-bar">
+        <div class="arch-switcher-tabs" role="tablist" aria-label="Architecture Blueprint View">
+          <button type="button" class="arch-tab-btn active" data-arch-view="single" role="tab" aria-selected="true">
+            <span class="arch-tab-dot dot-cyan"></span>
+            Single-Node Engine (1M · 5.10s)
+          </button>
+          <button type="button" class="arch-tab-btn" data-arch-view="20m" role="tab" aria-selected="false">
+            <span class="arch-tab-dot dot-amber"></span>
+            Distributed Scale (20M / Day · ADR-15)
+          </button>
+        </div>
+        <span class="muted arch-switcher-hint">Switch between today’s CLI hot path and multi-machine horizontal scaling</span>
+      </div>
+
+      <!-- Draw.io-Style System Design Diagram (Single-Node Engine) -->
       <div id="systemDesignDiagram" class="panel whiteboard-panel">
         <div class="panel-card-head" style="margin-bottom:12px;">
           <div>
@@ -779,7 +758,7 @@
 
             <!-- Shared Normalizer Bar inside Swimlane A -->
             <rect x="340" y="200" width="424" height="32" rx="6" class="wb-shared-bar" />
-            <text x="552" y="220" text-anchor="middle" class="wb-shared-txt">Shared: normalize.Name (NFC → trim → lowercase → strip 1 prefix · 165 ns)</text>
+            <text x="552" y="219.5" text-anchor="middle" class="wb-shared-txt">Shared: normalize.Name (NFC → trim → lower → strip 1 prefix · 165 ns)</text>
 
             <!-- Connector: Pure Pipeline -> Stateful Dispatch -->
             <path d="M 778 146 L 816 146" fill="none" stroke="var(--amber)" stroke-width="1.8" marker-end="url(#dioArrAmber)" />
@@ -820,7 +799,7 @@
               <path d="M 24 311 Q 24 304 31 304 L 149 304 Q 156 304 156 311 L 156 328 L 24 328 Z" class="dio-hdr-violet" />
               <text x="90" y="319.5" text-anchor="middle" class="dio-hdr-txt">cmd/web · Demo UI</text>
               <text x="90" y="350" text-anchor="middle" class="dio-title-xs">Traced Sandbox</text>
-              <text x="90" y="367" text-anchor="middle" class="dio-sub">Dry-run overrides</text>
+              <text x="90" y="367" text-anchor="middle" class="dio-sub">Gemini Edge LLM</text>
               <text x="90" y="384" text-anchor="middle" class="dio-sub">Isolated from CLI</text>
             </g>
 
@@ -849,7 +828,7 @@
               <ellipse cx="372" cy="330" rx="28" ry="8" class="dio-cyl-top dio-stroke-cyan" />
               <text x="372" y="365" text-anchor="middle" class="dio-title-xs">./data</text>
               <!-- Structured immutable data pills -->
-              <text x="418" y="326" class="dio-title-sm">Immutable DataStore (Loaded Once at Boot)</text>
+              <text x="418" y="326" class="dio-title-sm">Immutable DataStore (Boot: fuelsync → LoadAll)</text>
               <rect x="418" y="338" width="92" height="24" rx="4" class="wb-chip" />
               <text x="464" y="353.5" text-anchor="middle" class="dio-sub">fees.json</text>
               <rect x="518" y="338" width="124" height="24" rx="4" class="wb-chip" />
@@ -892,12 +871,128 @@
               <rect x="990" y="304" width="106" height="106" rx="7" class="dio-node" />
               <path d="M 990 311 Q 990 304 997 304 L 1089 304 Q 1096 304 1096 311 L 1096 328 L 990 328 Z" class="dio-hdr-neutral" />
               <text x="1043" y="319.5" text-anchor="middle" class="dio-hdr-txt">Guarantees</text>
-              <text x="1043" y="347" text-anchor="middle" class="dio-sub">✓ Zero clock</text>
+              <text x="1043" y="347" text-anchor="middle" class="dio-sub">✓ Date-driven</text>
               <text x="1043" y="365" text-anchor="middle" class="dio-sub">✓ Int money</text>
               <text x="1043" y="383" text-anchor="middle" class="dio-sub">✓ 5.10s / 1M</text>
               <text x="1043" y="401" text-anchor="middle" class="dio-sub">✓ Data-driven</text>
             </g>
           </svg>
+        </div>
+      </div>
+
+      <!-- 20,000,000 Orders/Day Distributed Architecture (ADR-15 · Architecture Blueprint Tab 2) -->
+      <div id="scale20mSection" class="panel scale-20m-panel hidden">
+        <div class="panel-card-head" style="margin-bottom:12px;">
+          <div>
+            <div class="insp-title">Scale Question: 20,000,000 Orders / Day Across Multiple Machines (ADR-15)</div>
+            <div class="insp-sub">What runs in parallel, what must preserve arrival order, and where mutable state lives.</div>
+          </div>
+          <span class="badge badge-cyan">Zero Cross-Hub Lock Contention</span>
+        </div>
+
+        <div class="arch-diagram-wrap">
+          <svg class="arch-20m-svg" viewBox="0 0 980 230" role="img" aria-label="20M Orders Distributed Architecture Diagram">
+            <defs>
+              <marker id="arrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--cyan)" />
+              </marker>
+              <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--amber)" />
+              </marker>
+              <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)" />
+              </marker>
+              <marker id="arrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--violet)" />
+              </marker>
+            </defs>
+
+            <!-- Zone backgrounds -->
+            <rect x="170" y="10" width="248" height="210" rx="10" class="arch-zone zone-parallel" />
+            <text x="184" y="29" class="arch-zone-label accent-cyan-svg">STATELESS · HORIZONTALLY PARALLEL (~85% CPU)</text>
+
+            <rect x="444" y="10" width="328" height="210" rx="10" class="arch-zone zone-ordered" />
+            <text x="458" y="29" class="arch-zone-label accent-amber-svg">STATEFUL · ARRIVAL ORDER PER HUB</text>
+
+            <rect x="794" y="10" width="176" height="210" rx="10" class="arch-zone zone-state" />
+            <text x="808" y="29" class="arch-zone-label accent-emerald-svg">DURABLE STATE</text>
+
+            <!-- Clients / Gateway -->
+            <rect x="12" y="64" width="132" height="104" rx="8" class="arch-box" />
+            <text x="78" y="92" text-anchor="middle" class="arch-box-title">API Gateway</text>
+            <text x="78" y="111" text-anchor="middle" class="arch-box-sub">20M orders/day</text>
+            <text x="78" y="128" text-anchor="middle" class="arch-box-sub">~5,000+ peak/s</text>
+            <text x="78" y="149" text-anchor="middle" class="arch-box-tag">Dedupe Pre-Check</text>
+
+            <!-- Stateless Pricing Tier -->
+            <rect x="186" y="44" width="216" height="162" rx="8" class="arch-box box-cyan" />
+            <text x="294" y="68" text-anchor="middle" class="arch-box-title">N Stateless Pricing Workers</text>
+            <text x="200" y="92" class="arch-box-li">• AC-04 Input Validation</text>
+            <text x="200" y="111" class="arch-box-li">• NFC Normalize &amp; Mapping</text>
+            <text x="200" y="130" class="arch-box-li">• Lane + Floyd-Warshall APSP</text>
+            <text x="200" y="149" class="arch-box-li">• Integer Base + Fuel Surcharge</text>
+            <text x="200" y="172" class="arch-box-note">Hot-reloaded atomic DataStore</text>
+            <text x="200" y="190" class="arch-box-note">Routes by merged-group hub key</text>
+
+            <!-- Kafka Partitioned Log -->
+            <rect x="458" y="44" width="128" height="162" rx="8" class="arch-box box-amber" />
+            <text x="522" y="68" text-anchor="middle" class="arch-box-title">Kafka Topic</text>
+            <text x="522" y="86" text-anchor="middle" class="arch-box-sub">Keyed by Hub</text>
+            <rect x="470" y="98" width="104" height="24" rx="4" class="arch-pill" />
+            <text x="522" y="114" text-anchor="middle" class="arch-pill-txt">P0: HCM + BD</text>
+            <rect x="470" y="130" width="104" height="24" rx="4" class="arch-pill" />
+            <text x="522" y="146" text-anchor="middle" class="arch-pill-txt">P1: Hà Nội</text>
+            <rect x="470" y="162" width="104" height="24" rx="4" class="arch-pill" />
+            <text x="522" y="178" text-anchor="middle" class="arch-pill-txt">P2: Đông Nam Bộ</text>
+
+            <!-- Sequential Hub Workers -->
+            <rect x="612" y="48" width="146" height="46" rx="7" class="arch-box box-emerald" />
+            <text x="685" y="68" text-anchor="middle" class="arch-box-title-sm">Hub Worker · HCM</text>
+            <text x="685" y="84" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
+
+            <rect x="612" y="104" width="146" height="46" rx="7" class="arch-box box-emerald" />
+            <text x="685" y="124" text-anchor="middle" class="arch-box-title-sm">Hub Worker · HN</text>
+            <text x="685" y="140" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
+
+            <rect x="612" y="160" width="146" height="46" rx="7" class="arch-box box-emerald" />
+            <text x="685" y="180" text-anchor="middle" class="arch-box-title-sm">Hub Worker · Region</text>
+            <text x="685" y="196" text-anchor="middle" class="arch-box-sub">1-thread dayBlock</text>
+
+            <!-- Durable State Stores -->
+            <rect x="808" y="48" width="148" height="72" rx="8" class="arch-box box-violet" />
+            <text x="882" y="70" text-anchor="middle" class="arch-box-title-sm">Redis Cluster</text>
+            <text x="882" y="88" text-anchor="middle" class="arch-box-sub">order_id → quote</text>
+            <text x="882" y="105" text-anchor="middle" class="arch-box-sub">Idempotency + TTL</text>
+
+            <rect x="808" y="134" width="148" height="72" rx="8" class="arch-box box-emerald" />
+            <text x="882" y="156" text-anchor="middle" class="arch-box-title-sm">Hub State / WAL</text>
+            <text x="882" y="174" text-anchor="middle" class="arch-box-sub">hub:{name}:{day}</text>
+            <text x="882" y="191" text-anchor="middle" class="arch-box-sub">Snapshots + Replay</text>
+
+            <!-- Connecting Arrows -->
+            <line x1="144" y1="116" x2="184" y2="116" stroke="var(--cyan)" stroke-width="2" marker-end="url(#arrCyan)" />
+            <line x1="402" y1="116" x2="456" y2="116" stroke="var(--amber)" stroke-width="2" marker-end="url(#arrAmber)" />
+            <line x1="586" y1="110" x2="610" y2="71" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+            <line x1="586" y1="142" x2="610" y2="127" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+            <line x1="586" y1="174" x2="610" y2="183" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+            <line x1="758" y1="84" x2="806" y2="84" stroke="var(--violet)" stroke-width="1.8" marker-end="url(#arrViolet)" />
+            <line x1="758" y1="170" x2="806" y2="170" stroke="var(--emerald)" stroke-width="1.8" marker-end="url(#arrEmerald)" />
+          </svg>
+        </div>
+
+        <div class="pillar-grid" style="margin-top:14px;">
+          <div class="pillar-item">
+            <div class="pillar-title">1. Runs in Parallel (~85% CPU)</div>
+            <div class="pillar-desc">Validation, NFC normalization, mapping, lane classification, Floyd-Warshall APSP matrix lookup, and integer pricing are 100% stateless and scale linearly across N machines.</div>
+          </div>
+          <div class="pillar-item">
+            <div class="pillar-title">2. Arrival Order Per Hub</div>
+            <div class="pillar-desc">Hub capacity (AC-05) and idempotency first-write (AC-08) must be serialized. Partitioning Kafka by <code>origin_hub</code> lets one sequential Go worker (~200k ops/s) own each hub with zero distributed locks.</div>
+          </div>
+          <div class="pillar-item">
+            <div class="pillar-title">3. Merger-Day Shard Safety</div>
+            <div class="pillar-desc">Provinces that merge together (e.g. Bình Dương + HCM) share one <strong>merged-group partition key</strong> (<code>hồ chí minh</code>) so slipping pre-merger orders shift hubs inside one worker — no 2PC!</div>
+          </div>
         </div>
       </div>
 
@@ -908,7 +1003,7 @@
       </div>
 
       <div class="adr-grid">
-        <div class="adr-card">
+        <div class="adr-card adr-clickable" data-adr-key="adr-01-03" role="button" tabindex="0">
           <div class="adr-head">
             <span class="badge badge-cyan">ADR-01 &amp; 03</span>
             <strong>Go Sequential Streaming CLI</strong>
@@ -916,9 +1011,10 @@
           <div class="adr-desc"><span class="adr-lbl">What it is:</span> One boringly fast single-threaded conveyor belt in Go—reads one JSON line, prices it, books hub capacity, and streams it straight back out.</div>
           <div class="adr-row"><span class="adr-lbl">Skipped:</span> Python (too sluggish for 1M), Rust (borrow-checker speed bump during a 10-min live edit), and a CLI goroutine pool.</div>
           <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> It only uses 1 CPU core—because coordinating goroutines would cost more than the <strong>1.89 µs</strong> each order takes!</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
         </div>
 
-        <div class="adr-card">
+        <div class="adr-card adr-clickable" data-adr-key="adr-11" role="button" tabindex="0">
           <div class="adr-head">
             <span class="badge badge-emerald">ADR-11</span>
             <strong>64-Day Bitmask <code>dayBlock</code> Calendar</strong>
@@ -926,19 +1022,21 @@
           <div class="adr-desc"><span class="adr-lbl">What it is:</span> Groups every hub's calendar into 64-day Lego blocks with a <code>uint64</code> bitmask and exact <code>maxRem</code>. If a whole block can't fit your parcel, we leap over all 64 days in one CPU instruction.</div>
           <div class="adr-row"><span class="adr-lbl">Skipped:</span> Naive day-by-day scanning (O(N²)), a global <code>firstAvailable</code> shortcut (bit us with a partial-fill bug!), and a heavy segment tree.</div>
           <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> ~528 bytes per touched 64-day block in exchange for zero false skips, Merger Day clamping, and <strong>196k orders/sec</strong>.</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
         </div>
 
-        <div class="adr-card">
+        <div class="adr-card adr-clickable" data-adr-key="adr-04-05" role="button" tabindex="0">
           <div class="adr-head">
             <span class="badge badge-amber">ADR-04 &amp; 05</span>
-            <strong>One <code>BoardLookup[T]</code> &amp; No Wall Clock</strong>
+            <strong>One <code>BoardLookup[T]</code> &amp; Replay-Safe Core</strong>
           </div>
-          <div class="adr-desc"><span class="adr-lbl">What it is:</span> One generic time-machine lookup shared by fuel prices and hub capacities. The engine literally never checks what day it is today—the order's <code>created_at</code> runs the show.</div>
-          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Copy-pasted fuel vs. capacity lookups, hardcoded <code>2025-07-01</code> dates, and any <code>time.Now()</code> calls in the CLI.</div>
-          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> A tiny O(log B) binary search per lookup—in exchange for 100% deterministic replays on any judge dataset.</div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> One generic time-machine lookup shared by fuel prices and hub capacities. Inside pricing &amp; dispatch, the order's <code>created_at</code> drives every rule—never the wall clock.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Copy-pasted fuel vs. capacity lookups, hardcoded <code>2025-07-01</code> dates, and wall-clock coupling inside core rules.</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> Boot-time <code>fuelsync</code> only appends today's date; every historical replay stays 100% deterministic with O(log B) lookups.</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
         </div>
 
-        <div class="adr-card">
+        <div class="adr-card adr-clickable" data-adr-key="adr-07" role="button" tabindex="0">
           <div class="adr-head">
             <span class="badge badge-cyan">ADR-07</span>
             <strong>Lazy Dijkstra + Symmetric Cache</strong>
@@ -946,9 +1044,10 @@
           <div class="adr-desc"><span class="adr-lbl">What it is:</span> Min-heap shortest path that solves a depot pair once and caches it under sorted key <code>min|max</code>—so computing A→B gives us B→A for free.</div>
           <div class="adr-row"><span class="adr-lbl">Skipped:</span> Re-running Dijkstra on every parcel (ouch), or upfront O(V³) Floyd-Warshall in the single-run CLI.</div>
           <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> The very first order on a new route pays Dijkstra; every repeat hits O(1) cache (and we flip to Floyd-Warshall in the 20M multi-machine tier).</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
         </div>
 
-        <div class="adr-card">
+        <div class="adr-card adr-clickable" data-adr-key="adr-09-13" role="button" tabindex="0">
           <div class="adr-head">
             <span class="badge badge-violet">ADR-09 &amp; 13</span>
             <strong>Untyped <code>RawOrder</code> &amp; Raw-Byte Cache</strong>
@@ -956,9 +1055,10 @@
           <div class="adr-desc"><span class="adr-lbl">What it is:</span> Accepts weird JSON weights (like <code>"1500"</code> or <code>true</code>) as <code>interface{}</code> so AC-04 errors fire in strict priority order, and caches finished quotes as flat <code>[]byte</code> JSON.</div>
           <div class="adr-row"><span class="adr-lbl">Skipped:</span> Strict <code>*int</code> JSON fields (would crash before <code>NO_PRICE_BOARD</code>!) and caching Go structs (10M GC pointers at 1M orders!).</div>
           <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> Duplicates spend ~240 ns flipping <code>duplicate: true</code>, while 1M unique orders sail through with minimal GC pauses.</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
         </div>
 
-        <div class="adr-card">
+        <div class="adr-card adr-clickable" data-adr-key="adr-12-14" role="button" tabindex="0">
           <div class="adr-head">
             <span class="badge badge-emerald">ADR-12 &amp; 14</span>
             <strong>Whole-Number Money &amp; Isolated Web UI</strong>
@@ -966,6 +1066,37 @@
           <div class="adr-desc"><span class="adr-lbl">What it is:</span> Surcharges stay in pure integer math <code>(base * pct) / 100</code>—no sneaky floating-point rounding—and this glossy Web UI runs on a separate traced path so the judge CLI stays feather-light.</div>
           <div class="adr-row"><span class="adr-lbl">Skipped:</span> <code>float64</code> money math and sprinkling <code>if trace</code> branches across the 1M-order hot loop.</div>
           <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> Two code paths to keep in sync—guarded automatically by <code>trace_test.go</code> asserting identical outputs on all 22 worked examples.</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
+        </div>
+      </div>
+
+      <!-- Creativity & Real-World Extensions -->
+      <div class="section-row" style="margin-top:16px; margin-bottom:10px;">
+        <span class="section-eyebrow">CREATIVITY EXTENSIONS (LIVE FUEL SYNC &amp; LLM AT THE EDGE)</span>
+        <span class="muted" style="font-size:11.5px;">Click any card for diagram &amp; bilingual EN / VN walkthrough</span>
+      </div>
+
+      <div class="split-2col split-equal">
+        <div class="adr-card adr-clickable" data-adr-key="adr-16" role="button" tabindex="0">
+          <div class="adr-head">
+            <span class="badge badge-violet">ADR-16</span>
+            <strong>Gemini / Vertex AI Messy Address Parser</strong>
+          </div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> Converts noisy, real-world Vietnamese courier text (abbreviations like <code>TDM, BD</code>, landmarks, typos) into structured <code>province / district / ward</code> via Gemini Flash (supporting Vertex AI ADC OAuth2 refresh or API Key), then hands off to our deterministic Go engine.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Letting an LLM guess prices, lanes, or routing—or breaking offline demos when credentials aren't set (UI disables cleanly with 503 guard).</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> Probabilistic AI stays strictly at the untrusted input edge; pricing, rounding, and hub capacity stay 100% deterministic Go.</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
+        </div>
+
+        <div class="adr-card adr-clickable" data-adr-key="fuelsync" role="button" tabindex="0">
+          <div class="adr-head">
+            <span class="badge badge-emerald">internal/fuelsync</span>
+            <strong>Boot-Time Live Vietnam Fuel Price Sync</strong>
+          </div>
+          <div class="adr-desc"><span class="adr-lbl">What it is:</span> Separate stdlib-only startup component that checks the latest <code>effective_from</code> in <code>data/fuel-prices.json</code>. If stale, it fetches public Petrolimex retail prices (<code>&lt;tbody&gt;</code>, 3s timeout) and atomically appends today's board before <code>LoadAll</code>.</div>
+          <div class="adr-row"><span class="adr-lbl">Skipped:</span> Querying HTTP per order, scraping Cloudflare-blocked endpoints, or crashing offline (any HTTP/parse/write error silently falls back to existing JSON).</div>
+          <div class="adr-row"><span class="adr-lbl">Catch we're happy with:</span> One fast check at boot (&lt;0.1ms when current); all 2025 historical tests stay untouched while today's orders quote real market diesel &amp; petrol!</div>
+          <div class="adr-cta">Explore Diagram &amp; Deep Dive (EN / VN) →</div>
         </div>
       </div>
 
@@ -1054,7 +1185,7 @@
   <aside id="presenterDock" class="presenter-dock hidden" aria-label="Guided Presentation Controls">
     <div class="presenter-dock-inner">
       <div class="presenter-left">
-        <span id="presenterStepBadge" class="badge badge-cyan mono">Beat 1 / 7</span>
+        <span id="presenterStepBadge" class="badge badge-cyan mono">Beat 1 / 9</span>
         <div class="presenter-copy">
           <div id="presenterTitle" class="presenter-title">Pre-Merger &amp; Normalization</div>
           <div id="presenterCue" class="presenter-cue">Talking point…</div>
@@ -1226,6 +1357,41 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Key Design Deep-Dive Pop-Up Modal (Bilingual EN / VN + Custom Diagrams) -->
+  <div id="adrModalBackdrop" class="adr-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="adrModalTitle">
+    <div class="adr-modal-dialog">
+      <div class="adr-modal-header">
+        <div class="adr-modal-title-wrap">
+          <div class="adr-modal-meta-row">
+            <span id="adrModalBadge" class="badge badge-cyan">ADR</span>
+            <span id="adrModalCounter" class="mono muted" style="font-size:11px;">1 / 8</span>
+          </div>
+          <h2 id="adrModalTitle" class="adr-modal-title">Design Deep Dive</h2>
+          <p id="adrModalSubtitle" class="adr-modal-sub"></p>
+        </div>
+        <div class="adr-modal-controls">
+          <div class="lang-switch" role="group" aria-label="Language switch">
+            <button type="button" class="lang-btn active" data-adr-lang="en">EN</button>
+            <button type="button" class="lang-btn" data-adr-lang="vn">VN</button>
+          </div>
+          <button type="button" id="btnCloseAdrModal" class="btn-icon" aria-label="Close modal">✕</button>
+        </div>
+      </div>
+
+      <div class="adr-modal-body">
+        <div id="adrModalDiagram" class="adr-diagram-stage"></div>
+        <div id="adrModalSections" class="adr-exp-grid"></div>
+        <div id="adrModalSoundbite" class="adr-soundbite"></div>
+      </div>
+
+      <div class="adr-modal-footer">
+        <button type="button" id="btnAdrPrev" class="btn btn-ghost btn-sm">← Previous Design</button>
+        <span class="muted" style="font-size:11.5px;">Tip: Use ← / → arrows or Esc</span>
+        <button type="button" id="btnAdrNext" class="btn btn-primary btn-sm">Next Design →</button>
+      </div>
     </div>
   </div>
 
