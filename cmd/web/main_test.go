@@ -176,8 +176,11 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 		`id="pageDesign"`,
 		`id="systemDesignDiagram"`,
 		`What it is:`,
-		`id="btnOpenMessyDrawer"`,
-		`id="messyDrawerBackdrop"`,
+		`id="orderDrawerBackdrop"`,
+		`id="addrModeTabs"`,
+		`id="chkAiValidate"`,
+		`id="aiReviewPanel"`,
+		`New Order`,
 		`id="scale20mSection"`,
 		`id="btnPresenterToggle"`,
 		`id="presenterDock"`,
@@ -194,6 +197,11 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 	} {
 		if !strings.Contains(html, token) {
 			t.Errorf("GET / HTML missing expected presentation token %q", token)
+		}
+	}
+	for _, removed := range []string{`id="btnOpenMessyDrawer"`, `id="messyDrawerBackdrop"`} {
+		if strings.Contains(html, removed) {
+			t.Errorf("GET / HTML should not contain removed split-drawer token %q", removed)
 		}
 	}
 

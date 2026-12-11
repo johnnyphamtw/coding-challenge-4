@@ -396,7 +396,8 @@ func (p *AddressParser) buildSystemPrompt() string {
 	b.WriteString("2. Restore proper Vietnamese diacritics and match canonical catalog names whenever possible.\n")
 	b.WriteString("3. Never invent nonexistent wards; if an abbreviation is ambiguous (e.g. 'DN' = Đà Nẵng vs Đồng Nai), use context from ward/district and note the ambiguity in warnings.\n")
 	b.WriteString("4. List concise human-readable transformations in `changes` and rate `confidence` as high, medium, or low.\n")
-	b.WriteString("5. Respond with JSON only matching the schema.\n")
+	b.WriteString("5. If an input address is already clean and matches the catalog for the given created_at date, keep its fields unchanged and do not list spurious edits in `changes`.\n")
+	b.WriteString("6. Respond with JSON only matching the schema.\n")
 	return b.String()
 }
 

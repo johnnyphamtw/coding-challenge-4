@@ -23,7 +23,7 @@ Messy Vietnamese Free-Text
 ```
 
 - **Zero extra Go dependencies**: Uses Go's standard library `net/http` directly against the Gemini `generateContent` REST API (and `oauth2.googleapis.com/token` for ADC).
-- **Safe Disabled State**: If no credentials are configured on a machine, `POST /api/parse-address` returns `503 Service Unavailable` and the **`Messy Address (LLM)`** button in the UI is automatically **greyed out / disabled** — the rest of the Web UI and all tests still work 100% offline.
+- **Safe Disabled State**: If no credentials are configured on a machine, `POST /api/parse-address` returns `503 Service Unavailable` and the **`New Order`** drawer displays an **`AI Offline`** badge with the AI validation toggle disabled — structured orders and all tests still work 100% offline.
 
 ---
 
@@ -66,7 +66,7 @@ Confirm the startup banner prints:
 ```text
   LLM parser:    Vertex AI (ADC) · gemini-3-flash-preview
 ```
-Open `http://localhost:8080` → **`Messy Address (LLM)`** will be active with a green dot.
+Open `http://localhost:8080` → click **`+ New Order`** → the header pill shows **`Vertex AI (ADC)`** with a green dot and **`Validate addresses with AI before quoting`** is enabled for both **Structured Fields** and **Free-Text / Paste** modes (with **Apply AI & Quote** vs **Skip AI & Quote As-Is** review).
 
 ---
 
@@ -147,7 +147,7 @@ Edit `Parse()` in [`cmd/web/addr_llm.go`](../cmd/web/addr_llm.go#L465-L492):
 - If you add a new field to `responseSchema`, mirror it in `llmParsedPayload` and `ParseAddressResponse` in the same file, then render it in `runMessyAddressParse()` in [`cmd/web/static/app.js`](../cmd/web/static/app.js).
 
 ### 3. Quick Messy Example Buttons in the UI
-Edit the `MESSY_EXAMPLES` array near the top of [`cmd/web/static/app.js`](../cmd/web/static/app.js) and the corresponding button labels in `#messyDrawerBackdrop` in [`cmd/web/static/index.html`](../cmd/web/static/index.html).
+Edit the `MESSY_EXAMPLES` array near the top of [`cmd/web/static/app.js`](../cmd/web/static/app.js) and the corresponding button labels in `#addrFreetextPanel` inside `#orderDrawerBackdrop` in [`cmd/web/static/index.html`](../cmd/web/static/index.html).
 
 ### 4. Verify After Any Change
 All automated tests run **100% offline** using mocked `httptest.Server` endpoints (they isolate `HOME` and `GOOGLE_APPLICATION_CREDENTIALS` so local ADC never interferes):

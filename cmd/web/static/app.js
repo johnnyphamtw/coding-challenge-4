@@ -46,10 +46,10 @@
       action: 'liveFuelToday',
     },
     {
-      title: '7. Messy Addresses via Gemini / Vertex AI (ADR-16)',
-      cue: 'LLM at the edge, deterministic Go at the core: Vertex AI ADC auto-discovery & OAuth2 refresh turns noisy Vietnamese text into structured fields, then hands off to the exact Go pricing engine.',
+      title: '7. New Order + AI Address Validation (ADR-16)',
+      cue: 'LLM at the edge, deterministic Go at the core: inside New Order, switch to Free-Text / Paste, validate messy Vietnamese text with Gemini, then Apply or Skip before quoting.',
       page: 'pipeline',
-      action: 'openMessyDrawer',
+      action: 'openOrderDrawerFreetext',
     },
     {
       title: '8. 1M Orders Live Demo (SSE + Nyan Cat)',
@@ -109,8 +109,8 @@
     adrModalOpen: false,
     adrModalIdx: 0,
     adrLang: 'en',
-    lastMessyParse: null,
-    messyOrderSeq: 1,
+    addrInputMode: 'structured', // 'structured' | 'freetext'
+    pendingAiReview: null,
     benchEventSource: null,
     benchRunning: false,
     archView: 'single',
@@ -274,7 +274,6 @@
     renderPresenterDock();
 
     closeOrderDrawer();
-    closeMessyDrawer();
 
     const beat = PRESENTER_BEATS[idx];
     switchPage(beat.page);
@@ -302,17 +301,17 @@
         triggerSandboxUpdate();
       }
       renderFuelBoardStatus();
-    } else if (beat.action === 'openMessyDrawer') {
-      if (state.metadata?.llm?.configured) {
-        const ex = MESSY_EXAMPLES[0];
-        if (ex) {
-          $('inpMessyDate').value = ex.date;
-          $('inpMessyWeight').value = ex.weight;
-          $('inpMessyFrom').value = ex.from;
-          $('inpMessyTo').value = ex.to;
-        }
-        openMessyDrawer();
+    } else if (beat.action === 'openOrderDrawerFreetext') {
+      const ex = MESSY_EXAMPLES[0];
+      if (ex) {
+        bumpOrderIdIfMatchesCurrent();
+        $('inpDate').value = ex.date;
+        $('inpWeight').value = ex.weight;
+        $('inpMessyFrom').value = ex.from;
+        $('inpMessyTo').value = ex.to;
+        updateVolumetricPreview();
       }
+      openOrderDrawer({ mode: 'freetext' });
     }
   }
 
@@ -325,36 +324,107 @@
     }
   }
 
-  // --- Custom Order & Messy Address Slide-Over Drawers ---
-  function openOrderDrawer() {
+  // --- Unified New Order Slide-Over Drawer ---
+  function isLlmConfigured() {
+    return Boolean(state.metadata?.llm?.configured);
+  }
+
+  function openOrderDrawer({ mode } = {}) {
+    clearAiReview();
+    if (mode === 'structured' || mode === 'freetext') {
+      setAddrInputMode(mode);
+    } else {
+      updateOrderSubmitUI();
+    }
     $('orderDrawerBackdrop').classList.remove('hidden');
   }
+
   function closeOrderDrawer() {
+    clearAiReview();
     $('orderDrawerBackdrop').classList.add('hidden');
   }
-  function openMessyDrawer() {
-    if (!state.metadata?.llm?.configured) return;
-    $('messyDrawerBackdrop').classList.remove('hidden');
-  }
-  function closeMessyDrawer() {
-    $('messyDrawerBackdrop').classList.add('hidden');
+
+  function setAddrInputMode(mode) {
+    const target = mode === 'freetext' ? 'freetext' : 'structured';
+    state.addrInputMode = target;
+    clearAiReview();
+
+    document.querySelectorAll('#addrModeTabs .addr-mode-btn').forEach((btn) => {
+      const active = btn.dataset.addrMode === target;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    $('addrStructuredPanel')?.classList.toggle('hidden', target !== 'structured');
+    $('addrFreetextPanel')?.classList.toggle('hidden', target !== 'freetext');
+    updateOrderSubmitUI();
   }
 
   function updateLLMButtonState() {
     const llm = state.metadata?.llm;
-    const btn = $('btnOpenMessyDrawer');
-    const badge = $('messyProviderBadge');
-    if (!btn) return;
-
     const configured = Boolean(llm && llm.configured);
-    btn.disabled = !configured;
-    btn.classList.toggle('btn-llm-disabled', !configured);
-    btn.classList.toggle('btn-llm-active', configured);
-    btn.title = configured
-      ? `Parse messy Vietnamese addresses with ${llm.label}`
-      : 'LLM disabled — configure Vertex AI ADC or set GEMINI_API_KEY to enable';
-    if (badge && llm?.label) {
-      badge.textContent = llm.label;
+    const pill = $('orderLlmBadge');
+    const pillTxt = $('orderLlmBadgeText');
+    const chk = $('chkAiValidate');
+    const offlineNote = $('freetextOfflineNotice');
+
+    if (pill && pillTxt) {
+      pill.classList.toggle('ready', configured);
+      pill.classList.toggle('offline', !configured);
+      pillTxt.textContent = configured ? llm.label : 'AI Offline';
+      pill.title = configured
+        ? `AI address validation active (${llm.label})`
+        : 'AI disabled — configure Vertex AI ADC or set GEMINI_API_KEY to enable';
+    }
+
+    if (chk) {
+      chk.disabled = !configured;
+      chk.checked = configured;
+    }
+    if (offlineNote) {
+      offlineNote.classList.toggle('hidden', configured);
+    }
+
+    updateOrderSubmitUI();
+  }
+
+  function updateOrderSubmitUI() {
+    const llm = state.metadata?.llm;
+    const configured = isLlmConfigured();
+    const chk = $('chkAiValidate');
+    const bar = $('aiValidateBar');
+    const hint = $('aiValidateHint');
+    const submitBtn = $('btnSubmitOrder');
+
+    const aiEnabled = configured && Boolean(chk && chk.checked);
+    if (bar) bar.classList.toggle('active', aiEnabled);
+
+    if (hint) {
+      if (!configured) {
+        hint.textContent = 'AI offline — configure Vertex AI ADC or set GEMINI_API_KEY';
+      } else if (aiEnabled) {
+        hint.textContent = state.addrInputMode === 'freetext'
+          ? `Calls ${llm.label} to parse free-text — review & Apply or Skip before quoting`
+          : `Checks with ${llm.label} first — auto-quotes if clean, or lets you Apply / Skip corrections`;
+      } else {
+        hint.textContent = state.addrInputMode === 'freetext'
+          ? 'Skipped — raw free-text will be sent as-is to the deterministic Go engine'
+          : 'Skipped — submits structured fields directly to the deterministic Go engine (0 ms)';
+      }
+    }
+
+    if (submitBtn && !submitBtn.dataset.busy) {
+      if (aiEnabled) {
+        submitBtn.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+          <span>Validate with AI &amp; Quote</span>
+        `;
+      } else {
+        submitBtn.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>Execute Pipeline &amp; Commit</span>
+        `;
+      }
     }
   }
 
@@ -526,7 +596,6 @@
           return;
         }
         closeOrderDrawer();
-        closeMessyDrawer();
         return;
       }
       if (state.adrModalOpen) {
@@ -588,58 +657,63 @@
       }
     });
 
-    // Drawer open / close
-    $('btnOpenDrawer').addEventListener('click', openOrderDrawer);
+    // Unified New Order Drawer open / close
+    $('btnOpenDrawer').addEventListener('click', () => openOrderDrawer());
     $('btnCloseDrawer').addEventListener('click', closeOrderDrawer);
     $('orderDrawerBackdrop').addEventListener('click', (e) => {
       if (e.target === $('orderDrawerBackdrop')) closeOrderDrawer();
     });
 
-    // Messy Address (LLM) Drawer
-    $('btnOpenMessyDrawer')?.addEventListener('click', openMessyDrawer);
-    $('btnCloseMessyDrawer')?.addEventListener('click', closeMessyDrawer);
-    $('messyDrawerBackdrop')?.addEventListener('click', (e) => {
-      if (e.target === $('messyDrawerBackdrop')) closeMessyDrawer();
+    // Address input mode tabs (Structured Fields vs Free-Text / Paste)
+    document.querySelectorAll('#addrModeTabs .addr-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setAddrInputMode(btn.dataset.addrMode));
     });
+
+    // Quick messy Vietnamese examples (inside Free-Text / Paste mode)
     document.querySelectorAll('.messy-preset-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ex = MESSY_EXAMPLES[Number(btn.dataset.messyIdx)];
         if (!ex) return;
-        $('inpMessyDate').value = ex.date;
-        $('inpMessyWeight').value = ex.weight;
+        bumpOrderIdIfMatchesCurrent();
+        $('inpDate').value = ex.date;
+        $('inpWeight').value = ex.weight;
         $('inpMessyFrom').value = ex.from;
         $('inpMessyTo').value = ex.to;
+        updateVolumetricPreview();
+        clearAiReview();
       });
     });
-    $('messyForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      await runMessyAddressParse({ autoQuote: false });
-    });
-    $('btnMessyParseAndQuote')?.addEventListener('click', async () => {
-      await runMessyAddressParse({ autoQuote: true });
+
+    // AI pre-validation toggle
+    $('chkAiValidate')?.addEventListener('change', () => {
+      clearAiReview();
+      updateOrderSubmitUI();
     });
 
-    // Custom Order Form
+    // Clear stale AI review card whenever address or date fields change
+    [
+      'inpDate',
+      'inpFromProv', 'inpFromDist', 'inpFromWard',
+      'inpToProv', 'inpToDist', 'inpToWard',
+      'inpMessyFrom', 'inpMessyTo',
+    ].forEach((id) => {
+      $(id)?.addEventListener('input', clearAiReview);
+    });
+
+    // Unified Order Form submit (with optional AI pre-validation gate)
     $('orderForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      await executeCustomOrder({ resetBefore: false });
-      closeOrderDrawer();
-      switchPage('pipeline');
+      await handleOrderFormSubmit();
     });
 
     $('btnNextId').addEventListener('click', () => {
-      const cur = $('inpOrderId').value.trim();
-      const m = cur.match(/^(.*?)(\d+)$/);
-      if (m) {
-        $('inpOrderId').value = m[1] + String(Number(m[2]) + 1).padStart(m[2].length, '0');
-      } else {
-        $('inpOrderId').value = `order-${Date.now().toString().slice(-4)}`;
-      }
+      $('inpOrderId').value = computeNextOrderId($('inpOrderId').value.trim());
     });
 
     document.querySelectorAll('[data-set-date]').forEach((btn) => {
       btn.addEventListener('click', () => {
         $('inpDate').value = btn.dataset.setDate === 'today' ? todayISO() : btn.dataset.setDate;
+        clearAiReview();
       });
     });
 
@@ -654,6 +728,7 @@
       $('inpFromDist').value = a.district || '';
       $('inpFromWard').value = a.ward || '';
       e.target.value = '';
+      clearAiReview();
     });
     $('quickToAddr').addEventListener('change', (e) => {
       if (!e.target.value) return;
@@ -662,16 +737,17 @@
       $('inpToDist').value = a.district || '';
       $('inpToWard').value = a.ward || '';
       e.target.value = '';
+      clearAiReview();
     });
 
     $('btnTestDuplicate').addEventListener('click', async () => {
-      await executeCustomOrder({ resetBefore: false });
+      await executeCustomOrder({ resetBefore: false, orderOverride: readOrderFromDrawer() });
       closeOrderDrawer();
       switchPage('pipeline');
     });
 
     $('btnResetAndRun').addEventListener('click', async () => {
-      await executeCustomOrder({ resetBefore: true });
+      await executeCustomOrder({ resetBefore: true, orderOverride: readOrderFromDrawer() });
       closeOrderDrawer();
       switchPage('pipeline');
     });
@@ -1038,8 +1114,14 @@
     }
   }
 
-  async function executeCustomOrder({ resetBefore = false } = {}) {
-    const order = readOrderFromForm();
+  async function executeCustomOrder({
+    resetBefore = false,
+    orderOverride = null,
+    badgeText = 'Custom',
+    badgeClass = 'badge',
+    descText = null,
+  } = {}) {
+    const order = orderOverride || readOrderFromForm();
     try {
       const res = await apiFetch('/api/quote', {
         method: 'POST',
@@ -1057,9 +1139,9 @@
       $('sequenceStepper').classList.add('hidden');
       $('presetVerifyBadge').classList.add('hidden');
       $('presetInfoBar').classList.remove('hidden');
-      $('presetCatBadge').className = 'badge';
-      $('presetCatBadge').textContent = 'Custom';
-      $('presetDesc').textContent = `Custom order ${order.order_id} (${order.from.province} → ${order.to.province})`;
+      $('presetCatBadge').className = badgeClass;
+      $('presetCatBadge').textContent = badgeText;
+      $('presetDesc').textContent = descText || `Custom order ${order.order_id} (${order.from.province} → ${order.to.province})`;
 
       if (res.trace.failed_stage > 0) state.selectedStage = res.trace.failed_stage;
       else if (res.quote.duplicate) state.selectedStage = 1;
@@ -2586,24 +2668,129 @@
     $('scale20mSection')?.classList.toggle('hidden', target !== '20m');
   }
 
-  // --- Messy Address (Gemini LLM) Parser ---
-  async function runMessyAddressParse({ autoQuote = false } = {}) {
-    const out = $('messyParseResult');
-    const btnParse = $('btnMessyParseOnly');
-    const btnQuote = $('btnMessyParseAndQuote');
-    const fromText = $('inpMessyFrom').value.trim();
-    const toText = $('inpMessyTo').value.trim();
-    const createdAt = $('inpMessyDate').value;
-    const weightG = Number($('inpMessyWeight').value) || 1500;
+  // --- Unified New Order AI Pre-Validation Gate & Review Diff ---
+  function computeNextOrderId(cur) {
+    const m = (cur || '').match(/^(.*?)(\d+)$/);
+    if (m) {
+      return m[1] + String(Number(m[2]) + 1).padStart(m[2].length, '0');
+    }
+    return `order-${Date.now().toString().slice(-4)}`;
+  }
 
-    if (!fromText || !toText) return;
+  function bumpOrderIdIfMatchesCurrent() {
+    const curId = $('inpOrderId').value.trim();
+    const activeId = state.currentResult?.order?.order_id;
+    if (curId && activeId && curId === activeId) {
+      $('inpOrderId').value = computeNextOrderId(curId);
+    }
+  }
 
-    btnParse.disabled = true;
-    btnQuote.disabled = true;
-    const origParseText = btnParse.textContent;
-    btnParse.textContent = 'Parsing…';
-    out.classList.remove('hidden');
-    out.innerHTML = `<div class="muted" style="text-align:center; padding:12px;">Calling Gemini to structure Vietnamese addresses…</div>`;
+  function readOrderFromDrawer() {
+    const ord = readOrderFromForm();
+    if (state.addrInputMode === 'freetext') {
+      ord.from = {
+        province: $('inpMessyFrom').value.trim(),
+        district: null,
+        ward: null,
+      };
+      ord.to = {
+        province: $('inpMessyTo').value.trim(),
+        district: null,
+        ward: null,
+      };
+    }
+    return ord;
+  }
+
+  function composeAddressText(addr) {
+    return [addr?.ward, addr?.district, addr?.province]
+      .map((s) => (s || '').trim())
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  function formatStructuredAddr(addr) {
+    if (!addr) return '—';
+    const parts = [addr.ward, addr.district, addr.province]
+      .map((s) => (s || '').trim())
+      .filter(Boolean);
+    return parts.length ? parts.join(', ') : '—';
+  }
+
+  function cleanField(v) {
+    return (v == null ? '' : String(v)).trim();
+  }
+
+  function addressesDiffer(origAddr, aiAddr) {
+    return (
+      cleanField(origAddr?.province) !== cleanField(aiAddr?.province) ||
+      cleanField(origAddr?.district) !== cleanField(aiAddr?.district) ||
+      cleanField(origAddr?.ward) !== cleanField(aiAddr?.ward)
+    );
+  }
+
+  function clearAiReview() {
+    state.pendingAiReview = null;
+    const panel = $('aiReviewPanel');
+    if (panel) {
+      panel.classList.add('hidden');
+      panel.innerHTML = '';
+    }
+  }
+
+  function setSubmitBusy(busy, label = 'Validating with AI…') {
+    const btn = $('btnSubmitOrder');
+    if (!btn) return;
+    btn.disabled = busy;
+    if (busy) {
+      btn.dataset.busy = '1';
+      btn.innerHTML = `<span>${esc(label)}</span>`;
+    } else {
+      delete btn.dataset.busy;
+      updateOrderSubmitUI();
+    }
+  }
+
+  async function handleOrderFormSubmit() {
+    const mode = state.addrInputMode;
+    const configured = isLlmConfigured();
+    const aiChecked = Boolean($('chkAiValidate')?.checked);
+    const originalOrder = readOrderFromDrawer();
+
+    // Bypass AI when unchecked or offline
+    if (!configured || !aiChecked) {
+      const isRawFreetext = mode === 'freetext';
+      await executeCustomOrder({
+        resetBefore: false,
+        orderOverride: originalOrder,
+        badgeText: isRawFreetext ? 'Raw Text (AI Skipped)' : 'Custom',
+        badgeClass: isRawFreetext ? 'badge badge-amber' : 'badge',
+        descText: isRawFreetext
+          ? `Raw free-text order ${originalOrder.order_id} sent as-is without AI cleanup`
+          : `Custom order ${originalOrder.order_id} (${originalOrder.from.province} → ${originalOrder.to.province})`,
+      });
+      closeOrderDrawer();
+      switchPage('pipeline');
+      return;
+    }
+
+    const fromText = mode === 'freetext'
+      ? $('inpMessyFrom').value.trim()
+      : composeAddressText(originalOrder.from);
+    const toText = mode === 'freetext'
+      ? $('inpMessyTo').value.trim()
+      : composeAddressText(originalOrder.to);
+
+    const panel = $('aiReviewPanel');
+    if (!fromText || !toText) {
+      panel.classList.remove('hidden');
+      panel.innerHTML = `<div class="messy-error"><strong>Missing address:</strong> Enter both Origin and Destination before validating.</div>`;
+      return;
+    }
+
+    setSubmitBusy(true, 'Validating addresses with AI…');
+    panel.classList.remove('hidden');
+    panel.innerHTML = `<div class="muted" style="text-align:center; padding:10px;">Calling Gemini to validate &amp; structure Vietnamese addresses…</div>`;
 
     try {
       const res = await apiFetch('/api/parse-address', {
@@ -2611,78 +2798,198 @@
         body: JSON.stringify({
           from_text: fromText,
           to_text: toText,
-          created_at: createdAt,
+          created_at: originalOrder.created_at,
         }),
       });
-      state.lastMessyParse = { res, createdAt, weightG };
 
-      const confCls = res.confidence === 'high' ? 'badge-emerald' : res.confidence === 'medium' ? 'badge-amber' : 'badge-rose';
+      const fromChanged = mode === 'freetext' || addressesDiffer(originalOrder.from, res.from);
+      const toChanged = mode === 'freetext' || addressesDiffer(originalOrder.to, res.to);
+      const hasWarnings = Boolean(res.warnings && res.warnings.length > 0);
       const provLabel = res.provider === 'vertex_ai' ? 'Vertex AI' : 'Google AI';
-      const cleanJson = JSON.stringify({ from: res.from, to: res.to }, null, 2);
 
-      out.innerHTML = `
-        <div class="messy-res-head">
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            <span class="badge badge-violet">${esc(provLabel)} · ${esc(res.model)}</span>
-            <span class="badge ${confCls}">Confidence: ${esc(res.confidence)}</span>
-          </div>
-          <span class="mono muted" style="font-size:11px;">${res.latency_ms.toFixed(0)} ms</span>
-        </div>
+      // Auto-proceed in Structured mode when AI agrees with zero changes & zero warnings
+      if (mode === 'structured' && !fromChanged && !toChanged && !hasWarnings) {
+        await executeCustomOrder({
+          resetBefore: false,
+          orderOverride: originalOrder,
+          badgeText: 'AI Verified',
+          badgeClass: 'badge badge-emerald',
+          descText: `AI verified (${provLabel} · ${res.latency_ms.toFixed(0)} ms) → ${originalOrder.from.province} → ${originalOrder.to.province}`,
+        });
+        closeOrderDrawer();
+        switchPage('pipeline');
+        return;
+      }
 
-        <pre class="json-code messy-json">${esc(cleanJson)}</pre>
-
-        ${(res.changes && res.changes.length) ? `
-          <div class="messy-sec-title">What Gemini Cleaned</div>
-          <ul class="arch-list messy-list">
-            ${res.changes.map((c) => `<li>${esc(c)}</li>`).join('')}
-          </ul>
-        ` : ''}
-
-        ${(res.warnings && res.warnings.length) ? `
-          <div class="messy-warnings">
-            <strong>Ambiguity / Review Warnings:</strong>
-            <ul>${res.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
-          </div>
-        ` : ''}
-
-        <button type="button" id="btnSendParsedToEngine" class="btn btn-primary btn-full" style="margin-top:10px;">
-          Send Structured JSON to Deterministic Engine →
+      state.pendingAiReview = {
+        mode,
+        originalOrder,
+        fromRawText: fromText,
+        toRawText: toText,
+        res,
+        fromChanged,
+        toChanged,
+      };
+      renderAiReviewCard();
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (err) {
+      state.pendingAiReview = {
+        mode,
+        originalOrder,
+        fromRawText: fromText,
+        toRawText: toText,
+        res: null,
+      };
+      panel.innerHTML = `
+        <div class="messy-error"><strong>AI validation unavailable:</strong> ${esc(err.message)}</div>
+        <button type="button" id="btnAiErrorSkip" class="btn btn-secondary btn-full">
+          Skip AI &amp; Quote As-Is →
         </button>
       `;
-
-      $('btnSendParsedToEngine')?.addEventListener('click', () => sendParsedToEngine());
-
-      if (autoQuote) {
-        await sendParsedToEngine();
-      }
-    } catch (err) {
-      out.innerHTML = `<div class="messy-error"><strong>Parse failed:</strong> ${esc(err.message)}</div>`;
+      $('btnAiErrorSkip')?.addEventListener('click', () => skipAiAndQuoteAsIs());
     } finally {
-      btnParse.disabled = false;
-      btnQuote.disabled = false;
-      btnParse.textContent = origParseText;
+      setSubmitBusy(false);
     }
   }
 
-  async function sendParsedToEngine() {
-    if (!state.lastMessyParse) return;
-    const { res, createdAt, weightG } = state.lastMessyParse;
-    const orderId = `llm-${String(state.messyOrderSeq++).padStart(4, '0')}`;
-    const order = {
-      order_id: orderId,
-      created_at: createdAt,
-      weight_g: weightG,
+  function renderAiReviewCard() {
+    const rev = state.pendingAiReview;
+    const panel = $('aiReviewPanel');
+    if (!rev || !rev.res || !panel) return;
+
+    const { res, fromRawText, toRawText, fromChanged, toChanged } = rev;
+    const confCls = res.confidence === 'high' ? 'badge-emerald' : res.confidence === 'medium' ? 'badge-amber' : 'badge-rose';
+    const provLabel = res.provider === 'vertex_ai' ? 'Vertex AI' : 'Google AI';
+
+    const renderDiffRow = (label, dotCls, origText, aiAddr, changed) => `
+      <div class="ai-diff-item">
+        <div class="ai-diff-head">
+          <span><span class="dot ${dotCls}"></span> ${label}</span>
+          <span class="badge ${changed ? 'badge-violet' : 'badge-emerald'}">${changed ? 'SUGGESTED FIX' : 'UNCHANGED'}</span>
+        </div>
+        ${changed ? `
+          <div class="ai-diff-old">${esc(origText || '—')}</div>
+          <div class="ai-diff-new">→ ${esc(formatStructuredAddr(aiAddr))}</div>
+        ` : `
+          <div class="ai-diff-same">✓ ${esc(formatStructuredAddr(aiAddr))}</div>
+        `}
+      </div>
+    `;
+
+    panel.classList.remove('hidden');
+    panel.innerHTML = `
+      <div class="messy-res-head">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span class="badge badge-violet">${esc(provLabel)} · ${esc(res.model)}</span>
+          <span class="badge ${confCls}">Confidence: ${esc(res.confidence)}</span>
+        </div>
+        <span class="mono muted" style="font-size:11px;">${res.latency_ms.toFixed(0)} ms</span>
+      </div>
+
+      <div class="ai-diff-list">
+        ${renderDiffRow('Origin (From)', 'dot-origin', fromRawText, res.from, fromChanged)}
+        ${renderDiffRow('Destination (To)', 'dot-dest', toRawText, res.to, toChanged)}
+      </div>
+
+      ${(res.changes && res.changes.length) ? `
+        <div class="messy-sec-title">What AI Cleaned</div>
+        <ul class="arch-list messy-list">
+          ${res.changes.map((c) => `<li>${esc(c)}</li>`).join('')}
+        </ul>
+      ` : ''}
+
+      ${(res.warnings && res.warnings.length) ? `
+        <div class="messy-warnings">
+          <strong>Ambiguity / Review Warnings:</strong>
+          <ul>${res.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+        </div>
+      ` : ''}
+
+      <div class="ai-review-actions">
+        <div class="ai-review-actions-row">
+          <button type="button" id="btnAiApplyAndQuote" class="btn btn-primary btn-sm">
+            Apply AI &amp; Quote →
+          </button>
+          <button type="button" id="btnAiSkipAndQuote" class="btn btn-secondary btn-sm">
+            Skip AI &amp; Quote As-Is
+          </button>
+        </div>
+        <button type="button" id="btnAiEditStructured" class="ai-edit-link">
+          Edit suggested fields in Structured mode
+        </button>
+      </div>
+    `;
+
+    $('btnAiApplyAndQuote')?.addEventListener('click', () => applyAiSuggestionAndQuote());
+    $('btnAiSkipAndQuote')?.addEventListener('click', () => skipAiAndQuoteAsIs());
+    $('btnAiEditStructured')?.addEventListener('click', () => editAiSuggestionInStructured());
+  }
+
+  async function applyAiSuggestionAndQuote() {
+    const rev = state.pendingAiReview;
+    if (!rev || !rev.res) return;
+
+    const { originalOrder, res } = rev;
+    const correctedOrder = {
+      ...originalOrder,
+      from: {
+        province: cleanField(res.from?.province),
+        district: cleanField(res.from?.district) || null,
+        ward: cleanField(res.from?.ward) || null,
+      },
+      to: {
+        province: cleanField(res.to?.province),
+        district: cleanField(res.to?.district) || null,
+        ward: cleanField(res.to?.ward) || null,
+      },
+    };
+    const provLabel = res.provider === 'vertex_ai' ? 'Vertex AI' : 'Google AI';
+
+    populateOrderForm(correctedOrder);
+    await executeCustomOrder({
+      resetBefore: false,
+      orderOverride: correctedOrder,
+      badgeText: 'Gemini AI Applied',
+      badgeClass: 'badge badge-violet',
+      descText: `Cleaned via ${provLabel} (${res.model}) → ${correctedOrder.from.province} → ${correctedOrder.to.province}`,
+    });
+    closeOrderDrawer();
+    switchPage('pipeline');
+  }
+
+  async function skipAiAndQuoteAsIs() {
+    const rev = state.pendingAiReview;
+    const order = rev ? rev.originalOrder : readOrderFromDrawer();
+    const isFreetext = (rev ? rev.mode : state.addrInputMode) === 'freetext';
+
+    await executeCustomOrder({
+      resetBefore: false,
+      orderOverride: order,
+      badgeText: 'AI Skipped',
+      badgeClass: 'badge badge-amber',
+      descText: isFreetext
+        ? `Skipped AI — sent raw text order ${order.order_id} as-is to deterministic Go engine`
+        : `Skipped AI — sent original fields for ${order.order_id} (${order.from.province} → ${order.to.province})`,
+    });
+    closeOrderDrawer();
+    switchPage('pipeline');
+  }
+
+  function editAiSuggestionInStructured() {
+    const rev = state.pendingAiReview;
+    if (!rev || !rev.res) return;
+
+    const { originalOrder, res } = rev;
+    populateOrderForm({
+      ...originalOrder,
       from: res.from,
       to: res.to,
-    };
-
-    populateOrderForm(order);
-    await executeCustomOrder({ resetBefore: false });
-    $('presetCatBadge').className = 'badge badge-violet';
-    $('presetCatBadge').textContent = 'Gemini LLM';
-    $('presetDesc').textContent = `Parsed messy text via ${res.provider === 'vertex_ai' ? 'Vertex AI' : 'Google AI'} (${res.model}) → ${res.from.province} → ${res.to.province}`;
-    closeMessyDrawer();
-    switchPage('pipeline');
+    });
+    setAddrInputMode('structured');
+    if ($('chkAiValidate')) {
+      $('chkAiValidate').checked = false;
+    }
+    updateOrderSubmitUI();
   }
 
   // --- Key Design Bilingual Deep-Dive Modal (EN / VN + Diagrams) ---

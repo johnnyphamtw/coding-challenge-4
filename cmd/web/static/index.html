@@ -98,14 +98,9 @@
           <div id="spotlightChips" class="spotlight-chips"></div>
         </div>
         <div class="scenario-toolbar-right">
-          <button id="btnOpenMessyDrawer" class="btn btn-secondary btn-sm btn-llm btn-llm-disabled" type="button" disabled title="LLM disabled — configure Vertex AI ADC or set GEMINI_API_KEY to enable">
-            <span id="llmStatusDot" class="llm-dot"></span>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
-            Messy Address (LLM)
-          </button>
           <button id="btnOpenDrawer" class="btn btn-primary btn-sm" type="button">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Custom Order
+            New Order
           </button>
         </div>
       </div>
@@ -1200,76 +1195,24 @@
     </div>
   </aside>
 
-  <!-- Slide-Over Messy Address (Gemini LLM) Drawer -->
-  <div id="messyDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Messy Address LLM Parser">
+  <!-- Unified Slide-Over New Order Drawer (Structured Fields + Free-Text AI Assistant) -->
+  <div id="orderDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="New Order Builder">
     <div class="drawer-panel drawer-panel-wide">
       <div class="drawer-header">
         <div>
-          <div class="insp-title" style="display:flex; align-items:center; gap:8px;">
-            <span>Messy Address Parser</span>
-            <span id="messyProviderBadge" class="badge badge-violet">Gemini</span>
+          <div class="insp-title" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span>New Order</span>
+            <span id="orderLlmBadge" class="order-llm-pill offline" title="Configure Vertex AI ADC or set GEMINI_API_KEY to enable AI address validation">
+              <span class="llm-dot"></span>
+              <span id="orderLlmBadgeText">AI Offline</span>
+            </span>
           </div>
-          <div class="insp-sub">Creative Bonus: LLM edge adapter converts chaotic Vietnamese text into structured JSON for our offline deterministic core.</div>
-        </div>
-        <button type="button" id="btnCloseMessyDrawer" class="btn-icon" aria-label="Close drawer">✕</button>
-      </div>
-
-      <form id="messyForm" class="drawer-body order-form">
-        <div class="field">
-          <label>Quick Messy Vietnamese Examples</label>
-          <div class="messy-preset-grid">
-            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="0">Slang + No Accents (06-30)</button>
-            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="1">Post-Merger Mix (07-07)</button>
-            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="2">Indirect 110km (09-08)</button>
-            <button type="button" class="era-chip messy-preset-btn" data-messy-idx="3">Ambiguous "DN" (09-08)</button>
-          </div>
-        </div>
-
-        <div class="form-row-2">
-          <div class="field">
-            <label for="inpMessyDate">Order Date (<code>created_at</code>)</label>
-            <input id="inpMessyDate" type="date" class="text-input mono" value="2025-07-07" required />
-          </div>
-          <div class="field">
-            <label for="inpMessyWeight">Weight (g)</label>
-            <input id="inpMessyWeight" type="number" class="text-input mono" value="1500" step="100" min="1" required />
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="inpMessyFrom"><span class="dot dot-origin"></span> Messy Origin (From)</label>
-          <textarea id="inpMessyFrom" rows="2" class="text-input messy-textarea" placeholder="e.g. 230 Dai lo Binh Duong, P. Phu Cuong, TDM, BD (goi truoc khi giao)" required>230 Dai lo Binh Duong, P. Phu Cuong, TDM, BD (goi truoc khi giao)</textarea>
-        </div>
-
-        <div class="field">
-          <label for="inpMessyTo"><span class="dot dot-dest"></span> Messy Destination (To)</label>
-          <textarea id="inpMessyTo" rows="2" class="text-input messy-textarea" placeholder="e.g. 45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG" required>45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG</textarea>
-        </div>
-
-        <div class="form-actions">
-          <div class="form-actions-sub">
-            <button type="submit" id="btnMessyParseOnly" class="btn btn-secondary">Parse with Gemini</button>
-            <button type="button" id="btnMessyParseAndQuote" class="btn btn-primary">Parse &amp; Quote →</button>
-          </div>
-        </div>
-
-        <div id="messyParseResult" class="messy-result hidden"></div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Slide-Over Custom Order Drawer -->
-  <div id="orderDrawerBackdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Custom Order Builder">
-    <div class="drawer-panel">
-      <div class="drawer-header">
-        <div>
-          <div class="insp-title">Custom Order Builder</div>
-          <div class="insp-sub">Construct any pre-merger, post-merger, or edge-case order</div>
+          <div class="insp-sub">Create a delivery order with optional Gemini AI address validation before quoting</div>
         </div>
         <button type="button" id="btnCloseDrawer" class="btn-icon" aria-label="Close drawer">✕</button>
       </div>
 
-      <form id="orderForm" class="drawer-body order-form">
+      <form id="orderForm" class="drawer-body order-form" novalidate>
         <div class="form-row-2">
           <div class="field">
             <label for="inpOrderId">Order ID</label>
@@ -1314,42 +1257,98 @@
           <div id="volPreview" class="field-hint"></div>
         </div>
 
-        <div class="addr-block">
-          <div class="addr-header">
-            <span class="addr-title"><span class="dot dot-origin"></span> Origin (From)</span>
-            <select id="quickFromAddr" class="mini-select" title="Quick-fill valid address from mapping.csv">
-              <option value="">Quick-fill catalog…</option>
-            </select>
+        <!-- Address Input Mode Switcher -->
+        <div class="addr-mode-header">
+          <span class="section-eyebrow">ADDRESSES</span>
+          <div id="addrModeTabs" class="addr-mode-tabs" role="tablist" aria-label="Address input mode">
+            <button type="button" class="addr-mode-btn active" data-addr-mode="structured" role="tab" aria-selected="true">
+              Structured Fields
+            </button>
+            <button type="button" class="addr-mode-btn" data-addr-mode="freetext" role="tab" aria-selected="false">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+              Free-Text / Paste
+            </button>
           </div>
-          <div class="addr-inputs">
-            <input id="inpFromProv" type="text" class="text-input" placeholder="Province (e.g. Bình Dương)" />
-            <div class="form-row-2">
-              <input id="inpFromDist" type="text" class="text-input" placeholder="District (optional ≥ 07-01)" />
-              <input id="inpFromWard" type="text" class="text-input" placeholder="Ward" />
+        </div>
+
+        <!-- Mode A: Structured Fields -->
+        <div id="addrStructuredPanel" class="addr-mode-panel">
+          <div class="addr-block">
+            <div class="addr-header">
+              <span class="addr-title"><span class="dot dot-origin"></span> Origin (From)</span>
+              <select id="quickFromAddr" class="mini-select" title="Quick-fill valid address from mapping.csv">
+                <option value="">Quick-fill catalog…</option>
+              </select>
+            </div>
+            <div class="addr-inputs">
+              <input id="inpFromProv" type="text" class="text-input" placeholder="Province (e.g. Bình Dương or BD)" />
+              <div class="form-row-2">
+                <input id="inpFromDist" type="text" class="text-input" placeholder="District (optional ≥ 07-01)" />
+                <input id="inpFromWard" type="text" class="text-input" placeholder="Ward" />
+              </div>
+            </div>
+          </div>
+
+          <div class="addr-block">
+            <div class="addr-header">
+              <span class="addr-title"><span class="dot dot-dest"></span> Destination (To)</span>
+              <select id="quickToAddr" class="mini-select" title="Quick-fill valid address from mapping.csv">
+                <option value="">Quick-fill catalog…</option>
+              </select>
+            </div>
+            <div class="addr-inputs">
+              <input id="inpToProv" type="text" class="text-input" placeholder="Province (e.g. Hồ Chí Minh or SG)" />
+              <div class="form-row-2">
+                <input id="inpToDist" type="text" class="text-input" placeholder="District (optional ≥ 07-01)" />
+                <input id="inpToWard" type="text" class="text-input" placeholder="Ward" />
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="addr-block">
-          <div class="addr-header">
-            <span class="addr-title"><span class="dot dot-dest"></span> Destination (To)</span>
-            <select id="quickToAddr" class="mini-select" title="Quick-fill valid address from mapping.csv">
-              <option value="">Quick-fill catalog…</option>
-            </select>
+        <!-- Mode B: Free-Text / Paste Messy Addresses -->
+        <div id="addrFreetextPanel" class="addr-mode-panel hidden">
+          <div id="freetextOfflineNotice" class="ai-offline-note hidden">
+            <strong>AI parser is offline.</strong> Configure Vertex AI ADC or set <code>GEMINI_API_KEY</code> to clean free-text addresses automatically. Submitting now will pass raw text as-is to the engine.
           </div>
-          <div class="addr-inputs">
-            <input id="inpToProv" type="text" class="text-input" placeholder="Province (e.g. Hồ Chí Minh)" />
-            <div class="form-row-2">
-              <input id="inpToDist" type="text" class="text-input" placeholder="District (optional ≥ 07-01)" />
-              <input id="inpToWard" type="text" class="text-input" placeholder="Ward" />
+
+          <div class="field">
+            <label>Quick Messy Vietnamese Examples</label>
+            <div class="messy-preset-grid">
+              <button type="button" class="era-chip messy-preset-btn" data-messy-idx="0">Slang + No Accents (06-30)</button>
+              <button type="button" class="era-chip messy-preset-btn" data-messy-idx="1">Post-Merger Mix (07-07)</button>
+              <button type="button" class="era-chip messy-preset-btn" data-messy-idx="2">Indirect 110km (09-08)</button>
+              <button type="button" class="era-chip messy-preset-btn" data-messy-idx="3">Ambiguous "DN" (09-08)</button>
             </div>
           </div>
+
+          <div class="field">
+            <label for="inpMessyFrom"><span class="dot dot-origin"></span> Messy Origin (From)</label>
+            <textarea id="inpMessyFrom" rows="2" class="text-input messy-textarea" placeholder="e.g. 230 Dai lo Binh Duong, P. Phu Cuong, TDM, BD (goi truoc khi giao)">230 Dai lo Binh Duong, P. Phu Cuong, TDM, BD (goi truoc khi giao)</textarea>
+          </div>
+
+          <div class="field">
+            <label for="inpMessyTo"><span class="dot dot-dest"></span> Messy Destination (To)</label>
+            <textarea id="inpMessyTo" rows="2" class="text-input messy-textarea" placeholder="e.g. 45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG">45 Le Loi, gan cho Ben Thanh, Ben Nghe, Q1, SG</textarea>
+          </div>
         </div>
+
+        <!-- AI Pre-Validation Gate Toggle -->
+        <div id="aiValidateBar" class="ai-validate-bar">
+          <label class="ai-validate-toggle" for="chkAiValidate">
+            <input type="checkbox" id="chkAiValidate" disabled />
+            <span>Validate addresses with AI before quoting</span>
+          </label>
+          <div id="aiValidateHint" class="ai-validate-hint">AI offline — configure Vertex AI ADC or set GEMINI_API_KEY</div>
+        </div>
+
+        <!-- Inline AI Address Review Card (Before -> After Diff + Apply / Skip) -->
+        <div id="aiReviewPanel" class="messy-result hidden" aria-live="polite"></div>
 
         <div class="form-actions">
-          <button type="submit" class="btn btn-primary btn-full">
+          <button type="submit" id="btnSubmitOrder" class="btn btn-primary btn-full">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            Execute Pipeline &amp; Commit
+            <span>Execute Pipeline &amp; Commit</span>
           </button>
           <div class="form-actions-sub">
             <button type="button" id="btnTestDuplicate" class="btn btn-secondary btn-sm">Re-send (Test Dedupe)</button>
