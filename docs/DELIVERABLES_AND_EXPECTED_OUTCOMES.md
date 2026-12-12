@@ -24,7 +24,7 @@ This matrix maps every explicit requirement from the challenge description to ou
 | **AC-10**: Distance Rule | Shortest road path via Dijkstra, vehicle selection, extra days (date read from `roads.json`) | [`internal/data/routing.go`](../internal/data/routing.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go) | ✅ Complete |
 | **Executable Entrypoint** | Portable `./run.sh [dataDir]` with stdin $\rightarrow$ stdout streaming & zero system clock calls | [`run.sh`](../run.sh) & [`cmd/engine/main.go`](../cmd/engine/main.go) | ✅ Complete |
 | **Mandatory Tests** | 5 required tests + full AC-01..10 verification + worked examples runner | [`tests/integration_test.go`](../tests/integration_test.go), [`tests/ac_verification_test.go`](../tests/ac_verification_test.go), [`test-examples.sh`](../test-examples.sh) | ✅ Complete |
-| **System Docs & ADRs** | Concise README + AI/Architecture Reference + 12 ADRs + Collaboration Log | [`README.md`](../README.md), [`docs/ARCHITECTURE_CONTEXT.md`](ARCHITECTURE_CONTEXT.md), [`docs/TECHNICAL_DECISIONS.md`](TECHNICAL_DECISIONS.md) | ✅ Complete |
+| **System Docs & ADRs** | Concise README + AI/Architecture Reference + ADRs | [`README.md`](../README.md), [`docs/ARCHITECTURE_CONTEXT.md`](ARCHITECTURE_CONTEXT.md), [`docs/TECHNICAL_DECISIONS.md`](TECHNICAL_DECISIONS.md) | ✅ Complete |
 
 ---
 
@@ -59,7 +59,7 @@ The submission accounts for 70 points allocated across 7 categories:
 ### 5. Working with AI (7 points)
 - **Goal**: Documented instructions, description of human vs AI responsibilities, and how AI-generated work was checked, highlighting **at least one mistake it made and how it was discovered**.
 - **Evidence**:
-  - [`docs/COLLABORATION_LOG.md`](COLLABORATION_LOG.md) documents the dialogue, human steering, tiered model selection, and bug detection across both sessions.
+  - [`README.md`](../README.md#working-with-ai) documents the human vs AI responsibilities, tiered model selection, and verification workflow.
   - **Documented Mistake Examples**: (1) Prefix normalization regression in `TestName/Xã_An_Xuân` caught by unit tests, and (2) `firstAvailable` frontier skipping earlier partial-capacity days caught during AC audit and replaced with a 64-day `dayBlock` bitmask index (`ADR-11`).
 
 ### 6. Tests & Reliability (10 points)

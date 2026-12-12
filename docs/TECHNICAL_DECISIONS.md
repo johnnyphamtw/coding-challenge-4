@@ -215,7 +215,7 @@ Use an architect-coordinator model for design, critical bug fixes, and final ver
 - **Running all subagents on flagship models**: Unnecessary cost for well-scoped test suites and read-only audits.
 
 ### Trade-Offs Accepted
-- **Gained**: Parallel spec auditing + AC test generation with strong verification coverage (caught real defects in both sessions — see [`docs/COLLABORATION_LOG.md`](COLLABORATION_LOG.md)).
+- **Gained**: Parallel spec auditing + AC test generation with strong verification coverage (caught real defects during verification, e.g., [ADR-11](#adr-11-64-day-bitmask-dayblock-dispatch-index)).
 - **Accepted**: Coordinator must write crisp, self-contained task briefs and always re-verify subagent output via `go test`.
 
 ---

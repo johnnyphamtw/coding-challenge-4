@@ -243,8 +243,6 @@ We used an AI coding assistant (**Antigravity** with tiered **Gemini Flash** sub
 - **AI role**: Implemented modular packages, ran independent spec audits, and generated targeted unit, integration, and AC verification suites.
 - **Verification & Mistakes Caught**: Every change was verified against `./test-examples.sh`, `go test -count=1 ./...`, and `./test-scale.sh`. Our review caught two concrete AI-introduced defects before submission: (1) a Vietnamese prefix-stripping regression on `"Xã An Xuân"` caught by unit tests, and (2) an overly aggressive `firstAvailable` dispatch fast-forward that could skip earlier days with remaining partial capacity — replaced by an exact 64-day `dayBlock` bitmask index (see [ADR-11](docs/TECHNICAL_DECISIONS.md#adr-11-64-day-bitmask-dayblock-dispatch-index)).
 
-Full transcripts, prompts, and audit trails are kept in [`docs/COLLABORATION_LOG.md`](docs/COLLABORATION_LOG.md).
-
 ---
 
 ## Documentation & Deep-Dive References
@@ -257,7 +255,6 @@ To keep this README concise for human readers, detailed system design, ADRs, and
 - **[Architecture Context & AI Reference](docs/ARCHITECTURE_CONTEXT.md)**: Package map, pipeline invariants, AC-to-test traceability matrix, 10-minute live rule change playbook, and open TODOs.
 - **[1,000,000 Orders Scale Benchmark (AC-09)](docs/SCALE_BENCHMARK.md)**: Micro-benchmarks and throughput report (**5.10s / 196,215 orders/sec**).
 - **[Deliverables & Evaluation Guide](docs/DELIVERABLES_AND_EXPECTED_OUTCOMES.md)**: Rubric checklist and Demo Day presentation structure.
-- **[Human-AI Collaboration Log](docs/COLLABORATION_LOG.md)**: Co-design dialogue, tiered Flash subagent workflows, and defect-catching record.
 
 ### Open TODOs
 - [ ] Practice a mock **10-minute live rule change** against the engine using the playbook in [`docs/ARCHITECTURE_CONTEXT.md`](docs/ARCHITECTURE_CONTEXT.md#4-10-minute-live-rule-change-playbook).
