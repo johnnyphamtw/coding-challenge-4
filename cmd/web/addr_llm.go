@@ -181,6 +181,14 @@ func NewAddressParser(ds *data.DataStore, cfg LLMConfig) *AddressParser {
 	}
 }
 
+// WithDataStore returns a new AddressParser bound to ds while preserving LLM credentials/config.
+func (p *AddressParser) WithDataStore(ds *data.DataStore) *AddressParser {
+	if p == nil {
+		return NewAddressParserFromEnv(ds)
+	}
+	return NewAddressParser(ds, p.cfg)
+}
+
 func loadADCUserCreds(path string) (*adcUserCreds, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

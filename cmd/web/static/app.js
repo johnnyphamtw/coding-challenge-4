@@ -558,6 +558,73 @@
 
     updateLLMButtonState();
     renderFuelBoardStatus();
+    renderDatasetSwitcher();
+  }
+
+  function renderDatasetSwitcher() {
+    const wrap = $('datasetSwitcher');
+    if (!wrap) return;
+    const list = state.metadata?.datasets || [];
+    const active = state.metadata?.active_dataset || '';
+    if (list.length <= 1) {
+      wrap.classList.add('hidden');
+      wrap.innerHTML = '';
+      return;
+    }
+    wrap.classList.remove('hidden');
+    wrap.innerHTML = list.map((d) => `
+      <button type="button"
+        class="dataset-btn ${d.id === active ? 'active' : ''}"
+        data-dataset-id="${esc(d.id)}"
+        aria-pressed="${d.id === active ? 'true' : 'false'}"
+        title="${esc(d.label)} — ${d.province_count} provinces, ${d.road_count} roads">
+        ${esc(d.label)}
+      </button>
+    `).join('');
+
+    wrap.querySelectorAll('.dataset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.datasetId && btn.dataset.datasetId !== state.metadata?.active_dataset) {
+          switchDataset(btn.dataset.datasetId);
+        }
+      });
+    });
+  }
+
+  async function switchDataset(datasetId) {
+    const wrap = $('datasetSwitcher');
+    wrap?.querySelectorAll('.dataset-btn').forEach((b) => { b.disabled = true; });
+    try {
+      await apiFetch('/api/dataset', {
+        method: 'POST',
+        body: JSON.stringify({ dataset: datasetId }),
+      });
+      const [graph, metadata, engineState] = await Promise.all([
+        apiFetch('/api/graph'),
+        apiFetch('/api/metadata'),
+        apiFetch('/api/state'),
+      ]);
+      state.graph = graph;
+      state.metadata = metadata;
+      state.engineState = engineState;
+
+      populateMetadataControls();
+      updateEngineStateUI();
+      clearAiReview();
+      renderRoadMap();
+      renderHubMonitor();
+
+      if (state.activePreset) {
+        await runPreset(state.activePreset.id, { keepOverrides: state.activePage === 'whatif' });
+        if (state.activePage === 'whatif') triggerSandboxUpdate();
+      } else if (state.currentResult?.order) {
+        await executeCustomOrder({ resetBefore: true, orderOverride: state.currentResult.order });
+      }
+    } catch (err) {
+      console.error('Switch dataset failed:', err);
+    } finally {
+      renderDatasetSwitcher();
+    }
   }
 
   function todayISO() {
@@ -1161,8 +1228,17 @@
     }
     const allMatch = results.every((r, i) => JSON.stringify(r.quote) === JSON.stringify(preset.expected[i]));
     vb.classList.remove('hidden', 'warn');
-    vb.textContent = allMatch ? `✓ Official Match (${results.length}/${results.length})` : 'Differs from snapshot';
-    if (!allMatch) vb.classList.add('warn');
+    if (allMatch) {
+      vb.textContent = `✓ Official Match (${results.length}/${results.length})`;
+      return;
+    }
+    const activeDS = (state.metadata?.datasets || []).find((d) => d.id === state.metadata?.active_dataset);
+    if (activeDS && activeDS.id !== 'demo') {
+      vb.textContent = `${activeDS.label} (${activeDS.province_count}p)`;
+    } else {
+      vb.textContent = 'Differs from snapshot';
+      vb.classList.add('warn');
+    }
   }
 
   function renderSequenceStepper() {

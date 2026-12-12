@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
@@ -26,14 +27,25 @@ import (
 //go:embed static/*
 var staticFiles embed.FS
 
+type DatasetOption struct {
+	ID            string          `json:"id"`
+	Label         string          `json:"label"`
+	ProvinceCount int             `json:"province_count"`
+	RoadCount     int             `json:"road_count"`
+	dir           string
+	ds            *data.DataStore
+}
+
 type Server struct {
-	mu           sync.Mutex
-	eng          *engine.Engine
-	ds           *data.DataStore
-	addrParser   *AddressParser
-	dataDir      string
-	examplesPath string
-	presets      []PresetScenario
+	mu              sync.Mutex
+	eng             *engine.Engine
+	ds              *data.DataStore
+	addrParser      *AddressParser
+	dataDir         string
+	activeDatasetID string
+	datasets        []*DatasetOption
+	examplesPath    string
+	presets         []PresetScenario
 }
 
 type PresetScenario struct {
@@ -114,12 +126,56 @@ func NewServer(dataDir, examplesPath string) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load data: %w", err)
 	}
+
+	cleanDir := filepath.Clean(dataDir)
+	baseName := filepath.Base(cleanDir)
+	parentDir := filepath.Dir(cleanDir)
+
+	var datasets []*DatasetOption
+	addOption := func(id, label, dir string, preloaded *data.DataStore) {
+		loaded := preloaded
+		if loaded == nil {
+			var loadErr error
+			loaded, loadErr = data.LoadAll(dir)
+			if loadErr != nil {
+				return
+			}
+		}
+		datasets = append(datasets, &DatasetOption{
+			ID:            id,
+			Label:         label,
+			ProvinceCount: len(loaded.Provinces),
+			RoadCount:     len(loaded.RawRoads),
+			dir:           dir,
+			ds:            loaded,
+		})
+	}
+
+	activeID := "demo"
+	switch baseName {
+	case "data":
+		activeID = "demo"
+		addOption("demo", "10-Prov Demo", cleanDir, ds)
+		addOption("vn", "63-Prov VN", filepath.Join(parentDir, "data-vn"), nil)
+	case "data-vn":
+		activeID = "vn"
+		addOption("demo", "10-Prov Demo", filepath.Join(parentDir, "data"), nil)
+		addOption("vn", "63-Prov VN", cleanDir, ds)
+	default:
+		activeID = "custom"
+		addOption("custom", baseName, cleanDir, ds)
+		addOption("demo", "10-Prov Demo", filepath.Join(parentDir, "data"), nil)
+		addOption("vn", "63-Prov VN", filepath.Join(parentDir, "data-vn"), nil)
+	}
+
 	s := &Server{
-		eng:          engine.New(ds),
-		ds:           ds,
-		addrParser:   NewAddressParserFromEnv(ds),
-		dataDir:      dataDir,
-		examplesPath: examplesPath,
+		eng:             engine.New(ds),
+		ds:              ds,
+		addrParser:      NewAddressParserFromEnv(ds),
+		dataDir:         cleanDir,
+		activeDatasetID: activeID,
+		datasets:        datasets,
+		examplesPath:    examplesPath,
 	}
 	if err := s.loadPresets(); err != nil {
 		return nil, fmt.Errorf("load presets: %w", err)
@@ -354,6 +410,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/benchmark-stream", s.handleBenchmarkStream)
 	mux.HandleFunc("/api/fuel-sync", s.handleFuelSync)
 	mux.HandleFunc("/api/parse-address", s.handleParseAddress)
+	mux.HandleFunc("/api/dataset", s.handleDataset)
 
 	// Static SPA assets embedded in binary
 	subFS, err := fs.Sub(staticFiles, "static")
@@ -504,11 +561,71 @@ func (s *Server) handleQuoteBatch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleDataset(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		s.mu.Lock()
+		activeID := s.activeDatasetID
+		opts := s.datasets
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"active_dataset": activeID,
+			"datasets":       opts,
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		Dataset string `json:"dataset"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+		return
+	}
+
+	s.mu.Lock()
+	var target *DatasetOption
+	for _, opt := range s.datasets {
+		if opt.ID == req.Dataset {
+			target = opt
+			break
+		}
+	}
+	if target == nil {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown dataset %q", req.Dataset)})
+		return
+	}
+
+	s.activeDatasetID = target.ID
+	s.dataDir = target.dir
+	s.ds = target.ds
+	s.eng = engine.New(target.ds)
+	s.addrParser = s.addrParser.WithDataStore(target.ds)
+	state := s.currentStateLocked()
+	opts := s.datasets
+	s.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok":             true,
+		"active_dataset": target.ID,
+		"datasets":       opts,
+		"state":          state,
+	})
+}
+
 func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+
+	s.mu.Lock()
+	ds := s.ds
+	s.mu.Unlock()
 
 	// Real-world geographic coordinates (lat, lon) projected onto a 520x680 Vietnam SVG canvas.
 	// Projection matches frontend projectVN(lon, lat): x = 115 + (lon-102.0)*39.5, y = 24 + (23.6-lat)*41.0
@@ -516,13 +633,13 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		return 115.0 + (lon-102.0)*39.5, 24.0 + (23.6-lat)*41.0
 	}
 
-	preCapBoard := s.ds.Capacity.Lookup(s.ds.MergerDate.AddDate(0, 0, -1))
-	postCapBoard := s.ds.Capacity.Lookup(s.ds.MergerDate)
+	preCapBoard := ds.Capacity.Lookup(ds.MergerDate.AddDate(0, 0, -1))
+	postCapBoard := ds.Capacity.Lookup(ds.MergerDate)
 
-	nodes := make([]GraphNode, 0, len(s.ds.Provinces))
-	for normProv := range s.ds.Provinces {
-		display := s.ds.DisplayName(normProv)
-		_, connected := s.ds.Roads.Adj[normProv]
+	nodes := make([]GraphNode, 0, len(ds.Provinces))
+	for normProv := range ds.Provinces {
+		display := ds.DisplayName(normProv)
+		_, connected := ds.Roads.Adj[normProv]
 		c := vietnamProvinceCoords[normProv]
 		if normProv == "an giang" && !connected {
 			c = provinceCoord{
@@ -545,13 +662,13 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 			postKG = postCapBoard.Hubs[normProv] / 1000
 		}
 		mergedInto := ""
-		if newNorm, ok := s.ds.Mapping.OldToNewProv[normProv]; ok && newNorm != normProv {
-			mergedInto = s.ds.DisplayName(newNorm)
+		if newNorm, ok := ds.Mapping.OldToNewProv[normProv]; ok && newNorm != normProv {
+			mergedInto = ds.DisplayName(newNorm)
 		}
 		nodes = append(nodes, GraphNode{
 			ID:           normProv,
 			Name:         display,
-			Region:       s.ds.DisplayName(s.ds.Regions[normProv]),
+			Region:       ds.DisplayName(ds.Regions[normProv]),
 			RegionZone:   c.zone,
 			Lat:          c.lat,
 			Lon:          c.lon,
@@ -569,11 +686,11 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 	})
 
 	writeJSON(w, http.StatusOK, GraphResponse{
-		EffectiveFrom:  s.ds.RoadsDate.Format("2006-01-02"),
-		MotorbikeMaxKM: s.ds.DistanceConfig.MotorbikeMaxKM,
-		ExtraDayKM:     s.ds.DistanceConfig.ExtraDayKM,
+		EffectiveFrom:  ds.RoadsDate.Format("2006-01-02"),
+		MotorbikeMaxKM: ds.DistanceConfig.MotorbikeMaxKM,
+		ExtraDayKM:     ds.DistanceConfig.ExtraDayKM,
 		Nodes:          nodes,
-		Edges:          s.ds.RawRoads,
+		Edges:          ds.RawRoads,
 	})
 }
 
@@ -583,13 +700,20 @@ func (s *Server) handleMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.mu.Lock()
+	ds := s.ds
+	parser := s.addrParser
+	activeDataset := s.activeDatasetID
+	datasets := s.datasets
+	s.mu.Unlock()
+
 	type FuelBoardItem struct {
 		EffectiveFrom string `json:"effective_from"`
 		Petrol        int    `json:"petrol"`
 		Diesel        int    `json:"diesel"`
 	}
 	fuelBoards := make([]FuelBoardItem, 0)
-	for _, b := range s.ds.FuelPrices.Boards() {
+	for _, b := range ds.FuelPrices.Boards() {
 		fuelBoards = append(fuelBoards, FuelBoardItem{
 			EffectiveFrom: b.Date.Format("2006-01-02"),
 			Petrol:        b.Data.Petrol,
@@ -603,10 +727,10 @@ func (s *Server) handleMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 	hubSet := make(map[string]bool)
 	capBoards := make([]CapBoardItem, 0)
-	for _, b := range s.ds.Capacity.Boards() {
+	for _, b := range ds.Capacity.Boards() {
 		m := make(map[string]int, len(b.Data.Hubs))
 		for nh, g := range b.Data.Hubs {
-			name := s.ds.DisplayName(nh)
+			name := ds.DisplayName(nh)
 			m[name] = g / 1000
 			hubSet[name] = true
 		}
@@ -625,26 +749,28 @@ func (s *Server) handleMetadata(w http.ResponseWriter, r *http.Request) {
 		Name   string `json:"name"`
 		Region string `json:"region"`
 	}
-	provinces := make([]ProvItem, 0, len(s.ds.Provinces))
-	for np := range s.ds.Provinces {
+	provinces := make([]ProvItem, 0, len(ds.Provinces))
+	for np := range ds.Provinces {
 		provinces = append(provinces, ProvItem{
-			Name:   s.ds.DisplayName(np),
-			Region: s.ds.DisplayName(s.ds.Regions[np]),
+			Name:   ds.DisplayName(np),
+			Region: ds.DisplayName(ds.Regions[np]),
 		})
 	}
 	sort.Slice(provinces, func(i, j int) bool { return provinces[i].Name < provinces[j].Name })
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"merger_date":     s.ds.MergerDate.Format("2006-01-02"),
-		"roads_date":      s.ds.RoadsDate.Format("2006-01-02"),
-		"distance_config": s.ds.DistanceConfig,
-		"fees":            s.ds.Fees,
+		"active_dataset":  activeDataset,
+		"datasets":        datasets,
+		"merger_date":     ds.MergerDate.Format("2006-01-02"),
+		"roads_date":      ds.RoadsDate.Format("2006-01-02"),
+		"distance_config": ds.DistanceConfig,
+		"fees":            ds.Fees,
 		"fuel_boards":     fuelBoards,
 		"capacity_boards": capBoards,
 		"all_hubs":        allHubs,
 		"provinces":       provinces,
-		"mapping_rows":    s.ds.MappingRows,
-		"llm":             s.addrParser.Status(),
+		"mapping_rows":    ds.MappingRows,
+		"llm":             parser.Status(),
 	})
 }
 
@@ -653,7 +779,11 @@ func (s *Server) handleParseAddress(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.addrParser == nil || !s.addrParser.Status().Configured {
+	s.mu.Lock()
+	parser := s.addrParser
+	s.mu.Unlock()
+
+	if parser == nil || !parser.Status().Configured {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
 			"error":      ErrLLMNotConfigured.Error(),
 			"configured": false,
@@ -665,7 +795,7 @@ func (s *Server) handleParseAddress(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
 		return
 	}
-	res, err := s.addrParser.Parse(r.Context(), req)
+	res, err := parser.Parse(r.Context(), req)
 	if err != nil {
 		status := http.StatusBadGateway
 		if err == ErrLLMNotConfigured {
@@ -715,7 +845,11 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 		count = 1000000
 	}
 
-	rows := s.ds.MappingRows
+	s.mu.Lock()
+	ds := s.ds
+	s.mu.Unlock()
+
+	rows := ds.MappingRows
 	if len(rows) == 0 {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "no mapping rows loaded"})
 		return
@@ -758,7 +892,7 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 	genElapsed := time.Since(genStart)
 
 	// Run through a fresh isolated engine using the exact untouched CLI hot path
-	benchEng := engine.New(s.ds)
+	benchEng := engine.New(ds)
 	quotedTok := []byte(`"status":"quoted"`)
 	dupTok := []byte(`"duplicate":true`)
 
@@ -835,7 +969,11 @@ func (s *Server) handleBenchmarkStream(w http.ResponseWriter, r *http.Request) {
 		count = 1000000
 	}
 
-	rows := s.ds.MappingRows
+	s.mu.Lock()
+	ds := s.ds
+	s.mu.Unlock()
+
+	rows := ds.MappingRows
 	if len(rows) == 0 {
 		http.Error(w, "no mapping rows loaded", http.StatusInternalServerError)
 		return
@@ -916,7 +1054,7 @@ func (s *Server) handleBenchmarkStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Phase 2: Stream through fresh isolated CLI hot path, emitting ~40 SSE progress ticks
-	benchEng := engine.New(s.ds)
+	benchEng := engine.New(ds)
 	quotedTok := []byte(`"status":"quoted"`)
 	dupTok := []byte(`"duplicate":true`)
 
@@ -996,10 +1134,14 @@ func (s *Server) handleFuelSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := fuelsync.SyncIfStale(s.dataDir)
+	s.mu.Lock()
+	dataDir := s.dataDir
+	s.mu.Unlock()
+
+	res, err := fuelsync.SyncIfStale(dataDir)
 	s.mu.Lock()
 	if err == nil && res.Updated {
-		_ = s.ds.ReloadFuelPrices(s.dataDir)
+		_ = s.ds.ReloadFuelPrices(dataDir)
 	}
 	boards := s.ds.FuelPrices.Boards()
 	s.mu.Unlock()

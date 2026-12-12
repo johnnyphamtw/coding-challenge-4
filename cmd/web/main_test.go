@@ -177,6 +177,7 @@ func TestPresentationUIElementsAndCanonicalRegions(t *testing.T) {
 		`id="systemDesignDiagram"`,
 		`What it is:`,
 		`id="orderDrawerBackdrop"`,
+		`id="datasetSwitcher"`,
 		`id="addrModeTabs"`,
 		`id="chkAiValidate"`,
 		`id="aiReviewPanel"`,
@@ -279,6 +280,72 @@ func TestGraphFullVietnamDataset(t *testing.T) {
 		if n.ID == "an giang" && n.IsIslandNote != "" {
 			t.Errorf("connected mainland An Giang should not carry island note, got %q", n.IsIslandNote)
 		}
+	}
+}
+
+func TestDatasetSwitchEndpoint(t *testing.T) {
+	srv := newTestServer(t)
+	handler := srv.routes()
+
+	// 1. Metadata exposes both demo (10-prov) and vn (63-prov) sibling datasets
+	req := httptest.NewRequest(http.MethodGet, "/api/metadata", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/metadata status=%d", rec.Code)
+	}
+	var meta struct {
+		ActiveDataset string          `json:"active_dataset"`
+		Datasets      []DatasetOption `json:"datasets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil {
+		t.Fatalf("unmarshal metadata: %v", err)
+	}
+	if meta.ActiveDataset != "demo" || len(meta.Datasets) < 2 {
+		t.Fatalf("expected active=demo with >=2 datasets, got active=%q count=%d", meta.ActiveDataset, len(meta.Datasets))
+	}
+
+	// 2. Switch live to "vn" -> /api/graph immediately returns 63 nodes & >=120 edges
+	req = httptest.NewRequest(http.MethodPost, "/api/dataset", bytes.NewBufferString(`{"dataset":"vn"}`))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/dataset(vn) status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/graph", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var vnGraph GraphResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &vnGraph); err != nil {
+		t.Fatalf("unmarshal vn graph: %v", err)
+	}
+	if len(vnGraph.Nodes) != 63 || len(vnGraph.Edges) < 120 {
+		t.Fatalf("expected 63 nodes and >=120 edges after switching to vn, got %d nodes, %d edges", len(vnGraph.Nodes), len(vnGraph.Edges))
+	}
+
+	// 3. Switch back to "demo" -> /api/graph returns 10 nodes & 7 edges
+	req = httptest.NewRequest(http.MethodPost, "/api/dataset", bytes.NewBufferString(`{"dataset":"demo"}`))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/dataset(demo) status=%d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/graph", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var demoGraph GraphResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &demoGraph)
+	if len(demoGraph.Nodes) != 10 || len(demoGraph.Edges) != 7 {
+		t.Fatalf("expected 10 nodes and 7 edges after switching back to demo, got %d nodes, %d edges", len(demoGraph.Nodes), len(demoGraph.Edges))
+	}
+
+	// 4. Unknown dataset returns 400
+	req = httptest.NewRequest(http.MethodPost, "/api/dataset", bytes.NewBufferString(`{"dataset":"mars"}`))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unknown dataset, got %d", rec.Code)
 	}
 }
 
